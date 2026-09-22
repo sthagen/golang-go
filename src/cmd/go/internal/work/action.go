@@ -889,6 +889,14 @@ func (b *Builder) vetAction(s *modload.Loader, mode, depMode BuildMode, p *load.
 
 // ExportAction returns an action to export the type information of p.
 func (b *Builder) ExportAction(p *load.Package) *Action {
+	// Fake packages don't have export data.
+	if p.Standard && p.ImportPath == "unsafe" {
+		return &Action{
+			Mode:    "built-in package",
+			Package: p,
+		}
+	}
+
 	return b.cacheAction("export", p, func() *Action {
 		a := &Action{
 			Mode:    "export",
@@ -900,6 +908,10 @@ func (b *Builder) ExportAction(p *load.Package) *Action {
 		a.Target = a.Objdir + "export"
 		for i, imp := range p.Internal.Imports {
 			a.Deps[i] = b.ExportAction(imp)
+		}
+		if p.UsesCgo() { // TODO(mark): What about SWIG?
+			// Run the cgo preprocessor; export must examine its output files.
+			a.Deps = append(a.Deps, b.cgoAction(p, a.Objdir, nil, false))
 		}
 		return a
 	})

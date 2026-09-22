@@ -306,6 +306,12 @@ type conn struct {
 	// by a Handler with the Hijacker interface.
 	// It is guarded by mu.
 	hijackedv bool
+
+	// http2HandedOff is whether the connection has been handed off to
+	// the HTTP/2 server, which then owns closing the connection and
+	// running the final ConnState hook, possibly after (*conn).serve
+	// has returned. It is only accessed by the (*conn).serve goroutine.
+	http2HandedOff bool
 }
 
 func (c *conn) hijacked() bool {
@@ -2018,7 +2024,7 @@ func (c *conn) serve(ctx context.Context) {
 			inFlightResponse.cancelCtx()
 			inFlightResponse.disableWriteContinue(true)
 		}
-		if !c.hijacked() {
+		if !c.hijacked() && !c.http2HandedOff {
 			if inFlightResponse != nil {
 				inFlightResponse.conn.r.abortPendingRead()
 				inFlightResponse.reqBody.Close()
@@ -2076,7 +2082,7 @@ func (c *conn) serve(ctx context.Context) {
 			// closing such connections. See issue https://golang.org/issue/39776.
 			c.setState(c.rwc, StateActive, skipHooks)
 			const sawClientPreface = false
-			c.server.serveHTTP2Conn(ctx, c.rwc, serverHandler{c.server}, sawClientPreface, nil, nil)
+			c.serveHTTP2(ctx, sawClientPreface)
 			return
 		}
 		tlsConn, tlsConnOK := c.rwc.(*tls.Conn)
@@ -2102,13 +2108,15 @@ func (c *conn) serve(ctx context.Context) {
 		}
 	}
 
+	// HTTP/2 may outlive this goroutine, so it gets the uncancelable ctx.
+	connCtx := ctx
+
 	ctx, cancelCtx := context.WithCancel(ctx)
 	c.cancelCtx = cancelCtx
 	defer cancelCtx()
 
 	c.r = &connReader{conn: c, rwc: c.rwc}
 	c.bufr = newBufioReader(c.r)
-	c.bufw = newBufioWriterSize(checkConnErrorWriter{c}, 4<<10)
 
 	if d := c.server.readHeaderTimeout(); d > 0 {
 		c.rwc.SetReadDeadline(time.Now().Add(d))
@@ -2116,7 +2124,7 @@ func (c *conn) serve(ctx context.Context) {
 
 	protos := c.server.protocols()
 	if c.tlsState == nil && protos.UnencryptedHTTP2() {
-		if c.maybeServeUnencryptedHTTP2(ctx) {
+		if c.maybeServeUnencryptedHTTP2(connCtx) {
 			return
 		}
 	}
@@ -2125,6 +2133,8 @@ func (c *conn) serve(ctx context.Context) {
 	}
 
 	// HTTP/1.x from here on.
+
+	c.bufw = newBufioWriterSize(checkConnErrorWriter{c}, 4<<10)
 
 	for {
 		w, err := c.readRequest(ctx)
@@ -2361,7 +2371,7 @@ func (c *conn) maybeServeUnencryptedHTTP2(ctx context.Context) bool {
 	c.setState(c.rwc, StateActive, skipHooks)
 	if c.server.h2 != nil {
 		const sawClientPreface = true
-		c.server.serveHTTP2Conn(ctx, c.rwc, serverHandler{c.server}, sawClientPreface, nil, nil)
+		c.serveHTTP2(ctx, sawClientPreface)
 	} else {
 		c.rwc.SetReadDeadline(time.Time{})
 		c.rwc.SetWriteDeadline(time.Time{})
@@ -2369,6 +2379,26 @@ func (c *conn) maybeServeUnencryptedHTTP2(ctx context.Context) bool {
 		nextFunc(c.server, unencryptedTLSConn(c.rwc), h)
 	}
 	return true
+}
+
+// serveHTTP2 hands the connection off to the HTTP/2 server, which owns
+// the connection from here on: it closes the connection and runs the
+// final ConnState hook when it's done, possibly after this function has
+// returned, since an idle HTTP/2 connection doesn't hold onto a
+// goroutine.
+func (c *conn) serveHTTP2(ctx context.Context, sawClientPreface bool) {
+	c.http2HandedOff = true
+
+	// HTTP/2 only uses c.rwc, so release the bufio.Reader if we have one.
+	if c.bufr != nil {
+		putBufioReader(c.bufr)
+		c.bufr = nil
+	}
+
+	c.server.serveHTTP2Conn(ctx, c.rwc, serverHandler{c.server}, sawClientPreface, nil, nil, func() {
+		c.close()
+		c.setState(c.rwc, StateClosed, runHooks)
+	})
 }
 
 func (w *response) sendExpectationFailed() {
@@ -3629,7 +3659,7 @@ var ErrServerClosed = errors.New("http: Server closed")
 // After [Server.Shutdown] or [Server.Close], the returned error is [ErrServerClosed].
 func (s *Server) Serve(l net.Listener) error {
 	// This is the sneaky path we use to let x/net/http2 wrap an http.Server
-	// and x/net/http3 install an HTTP/3 implementation:
+	// and net/http/internal/http3 install an HTTP/3 implementation:
 	// http2.ConfigureServer calls http.Server.Serve with a net.Listener that
 	// implements a certain interface, which we recognize here as an attempt
 	// to associate an http2.Server with us.
@@ -3968,9 +3998,9 @@ func ListenAndServeTLS(addr, certFile, keyFile string, handler Handler) error {
 // supports HTTP/3, allowing an external implementation of HTTP/3 to be used
 // via net/http. See https://go.dev/issue/77440 for details.
 //
-// This is currently only used with golang.org/x/net/internal/http3, to allow
-// us to test our HTTP/3 implementation against tests in net/http. HTTP/3 is
-// not yet accessible to end-users.
+// This is currently only used with net/http/internal/http3, to allow us to
+// test our HTTP/3 implementation against tests in net/http. HTTP/3 is not yet
+// accessible to end-users.
 type http3ServerHandler struct {
 	handler     serverHandler
 	tlsConfig   *tls.Config
