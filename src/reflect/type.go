@@ -668,7 +668,7 @@ func (t *rtype) Method(i int) (m Method) {
 	}
 	mt := FuncOf(in, out, ft.IsVariadic())
 	m.Type = mt
-	tfn := t.textOff(p.Tfn)
+	tfn := funcHandle(uintptr(t.textOff(p.Tfn)))
 	fn := unsafe.Pointer(&tfn)
 	m.Func = Value{&mt.(*rtype).t, fn, fl}
 
@@ -927,8 +927,10 @@ func (t *rtype) OverflowUint(x uint64) bool {
 
 func (t *rtype) CanSeq() bool {
 	switch t.Kind() {
-	case Int8, Int16, Int32, Int64, Int, Uint8, Uint16, Uint32, Uint64, Uint, Uintptr, Array, Slice, Chan, String, Map:
+	case Int8, Int16, Int32, Int64, Int, Uint8, Uint16, Uint32, Uint64, Uint, Uintptr, Array, Slice, String, Map:
 		return true
+	case Chan:
+		return t.ChanDir() != SendDir
 	case Func:
 		return canRangeFunc(&t.t, 1)
 	case Pointer:

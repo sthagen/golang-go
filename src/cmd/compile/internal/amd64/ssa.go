@@ -1369,7 +1369,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 				// since it zeroes the upper 32 bits anyway.
 				width = 4
 			}
-			opregreg(s, moveByRegsWidth(y, x, width, hasAVX(v)), y, x)
+			opregreg(s, moveByRegsWidth(y, x, width, avxMove(v)), y, x)
 		}
 	case ssaop.OpLoadReg:
 		if v.Type.IsFlags() {
@@ -1377,7 +1377,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 			return
 		}
 		r := v.Reg()
-		p := s.Prog(loadByRegWidth(r, v.Type.Size(), hasAVX(v)))
+		p := s.Prog(loadByRegWidth(r, v.Type.Size(), avxMove(v)))
 		ssagen.AddrAuto(&p.From, v.Args[0])
 		p.To.Type = obj.TYPE_REG
 		if v.Type.IsSIMD() {
@@ -1394,7 +1394,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 		if v.Type.IsSIMD() {
 			r = simdOrMaskReg(v.Args[0])
 		}
-		p := s.Prog(storeByRegWidth(r, v.Type.Size(), hasAVX(v)))
+		p := s.Prog(storeByRegWidth(r, v.Type.Size(), avxMove(v)))
 		p.From.Type = obj.TYPE_REG
 		p.From.Reg = r
 		ssagen.AddrAuto(&p.To, v)
@@ -1606,19 +1606,37 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 		p.To.Type = obj.TYPE_REG
 		p.To.Reg = v.Reg0()
 
-	case ssaop.OpAMD64BSFQ, ssaop.OpAMD64BSRQ, ssaop.OpAMD64BSFL, ssaop.OpAMD64BSRL, ssaop.OpAMD64SQRTSD, ssaop.OpAMD64SQRTSS:
+	case ssaop.OpAMD64BSFQinit, ssaop.OpAMD64BSRQinit:
+		p := s.Prog(v.Op.Asm())
+		p.From.Type = obj.TYPE_REG
+		p.From.Reg = v.Args[1].Reg()
+		p.To.Type = obj.TYPE_REG
+		p.To.Reg = v.Reg()
+	case ssaop.OpAMD64BSFQ, ssaop.OpAMD64BSRQ, ssaop.OpAMD64BSFL, ssaop.OpAMD64BSRL:
+		if v.Args[0].Reg() != v.Reg() {
+			// BSF/BSR depend on the previous destination value.
+			// Clear the destination to break the dependency.
+			opregreg(s, x86.AXORL, v.Reg(), v.Reg())
+		}
 		p := s.Prog(v.Op.Asm())
 		p.From.Type = obj.TYPE_REG
 		p.From.Reg = v.Args[0].Reg()
 		p.To.Type = obj.TYPE_REG
-		switch v.Op {
-		case ssaop.OpAMD64BSFQ, ssaop.OpAMD64BSRQ:
-			p.To.Reg = v.Reg0()
-		case ssaop.OpAMD64BSFL, ssaop.OpAMD64BSRL, ssaop.OpAMD64SQRTSD, ssaop.OpAMD64SQRTSS:
-			p.To.Reg = v.Reg()
-		}
+		p.To.Reg = v.Reg()
+	case ssaop.OpAMD64SQRTSD, ssaop.OpAMD64SQRTSS:
+		p := s.Prog(v.Op.Asm())
+		p.From.Type = obj.TYPE_REG
+		p.From.Reg = v.Args[0].Reg()
+		p.To.Type = obj.TYPE_REG
+		p.To.Reg = v.Reg()
 	case ssaop.OpAMD64LoweredRound32F, ssaop.OpAMD64LoweredRound64F:
 		// input is already rounded
+	case ssaop.OpAMD64LoweredEnlarge256, ssaop.OpAMD64LoweredEnlarge512:
+		// The input's register is already zero above the input's
+		// width.
+		if v.Reg() != v.Args[0].Reg() {
+			v.Fatalf("input[0] and output not in same register %s", v.LongString())
+		}
 	case ssaop.OpAMD64ROUNDSD, ssaop.OpAMD64ROUNDSS:
 		p := s.Prog(v.Op.Asm())
 		val := v.AuxInt
@@ -1954,6 +1972,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 		x86.ParseSuffix(p, "Z")             // must be zero if not in mask
 
 	case ssaop.OpAMD64KANDB, ssaop.OpAMD64KANDW, ssaop.OpAMD64KANDD, ssaop.OpAMD64KANDQ,
+		ssaop.OpAMD64KANDNB, ssaop.OpAMD64KANDNW, ssaop.OpAMD64KANDND, ssaop.OpAMD64KANDNQ,
 		ssaop.OpAMD64KORB, ssaop.OpAMD64KORW, ssaop.OpAMD64KORD, ssaop.OpAMD64KORQ,
 		ssaop.OpAMD64KXORB, ssaop.OpAMD64KXORW, ssaop.OpAMD64KXORD, ssaop.OpAMD64KXORQ,
 		ssaop.OpAMD64KXNORB, ssaop.OpAMD64KXNORW, ssaop.OpAMD64KXNORD, ssaop.OpAMD64KXNORQ: // XNOR == EQ
@@ -2016,7 +2035,8 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 		p.To.Reg = v.Reg()
 
 	case ssaop.OpAMD64KMOVQk, ssaop.OpAMD64KMOVDk, ssaop.OpAMD64KMOVWk, ssaop.OpAMD64KMOVBk,
-		ssaop.OpAMD64KMOVQi, ssaop.OpAMD64KMOVDi, ssaop.OpAMD64KMOVWi, ssaop.OpAMD64KMOVBi:
+		ssaop.OpAMD64KMOVQi, ssaop.OpAMD64KMOVDi, ssaop.OpAMD64KMOVWi, ssaop.OpAMD64KMOVBi,
+		ssaop.OpAMD64KNOTB, ssaop.OpAMD64KNOTW, ssaop.OpAMD64KNOTD, ssaop.OpAMD64KNOTQ:
 		// See also ssa.OpAMD64KMOVQload
 		p := s.Prog(v.Op.Asm())
 		p.From.Type = obj.TYPE_REG
@@ -2058,6 +2078,24 @@ func zeroX15Low(s *ssagen.State, avx bool) {
 		return
 	}
 	opregreg(s, x86.AXORPS, x86.REG_X15, x86.REG_X15)
+}
+
+// https://go.dev/issue/81609
+func simdBreakFalseDep(s *ssagen.State, v *ssa.Value) {
+	if v.Args[0].Reg() == v.Reg() {
+		// The destination register *is* the source register,
+		// so there actually is a real dependency.
+		return
+	}
+	// Emit VPXORD as a SIMD zeroing idiom, see section 2.9.2 in:
+	// Software Optimization Guide for the AMD Zen5 Microarchitecture.
+	r := v.Reg()
+	p := s.Prog(x86.AVPXORD)
+	p.From.Type = obj.TYPE_REG
+	p.From.Reg = r
+	p.AddRestSourceReg(r)
+	p.To.Type = obj.TYPE_REG
+	p.To.Reg = r
 }
 
 // zeroX15 zeroes the X15 register.
@@ -2157,6 +2195,18 @@ func simdV2kvResultInArg0(s *ssagen.State, v *ssa.Value) *obj.Prog {
 	// or "predicate" for "predicated AVX512 instructions"
 	// sits right at the end of the operand list.
 	// TODO: verify this assumption.
+	p.AddRestSourceReg(maskReg(v.Args[2]))
+	p.To.Type = obj.TYPE_REG
+	p.To.Reg = simdReg(v)
+	return p
+}
+
+// Example instruction: VPSLLQ $2, Z1, K1, Z0 (masking merging)
+func simdV2kvResultInArg0Imm8(s *ssagen.State, v *ssa.Value) *obj.Prog {
+	p := s.Prog(v.Op.Asm())
+	p.From.Offset = int64(v.AuxUInt8())
+	p.From.Type = obj.TYPE_CONST
+	p.AddRestSourceReg(simdReg(v.Args[1]))
 	p.AddRestSourceReg(maskReg(v.Args[2]))
 	p.To.Type = obj.TYPE_REG
 	p.To.Reg = simdReg(v)
@@ -2318,8 +2368,8 @@ func simdV31ResultInArg0Imm8(s *ssagen.State, v *ssa.Value) *obj.Prog {
 }
 
 // v31loadResultInArg0Imm8
-// Example instruction:
-// for (VPTERNLOGD128load {sym} [makeValAndOff(int32(int8(c)),off)]  x y ptr mem)
+// Example instruction: VPTERNLOGD $150, (SI), X1, X0
+// for (VPTERNLOGD128load {sym} [makeValAndOff(int32(uint8(c)),off)]  x y ptr mem)
 func simdV31loadResultInArg0Imm8(s *ssagen.State, v *ssa.Value) *obj.Prog {
 	sc := v.AuxValAndOff()
 	p := s.Prog(v.Op.Asm())
@@ -2332,6 +2382,8 @@ func simdV31loadResultInArg0Imm8(s *ssagen.State, v *ssa.Value) *obj.Prog {
 	p.AddRestSource(m)
 
 	p.AddRestSourceReg(simdReg(v.Args[1]))
+	p.To.Type = obj.TYPE_REG
+	p.To.Reg = simdReg(v)
 	return p
 }
 
@@ -2706,6 +2758,16 @@ func hasAVX(v *ssa.Value) bool {
 	return v.Block.CPUfeatures.HasFeature(ssa.CPUavx)
 }
 
+// avxMove reports whether to use VEX encodings to move, spill, or restore v.
+//
+// SIMD values always use VEX encodings. AVX is necessarily available, and
+// ssa.ZeroUpperVec relies on a register holding a SIMD value staying zero
+// above the value's width, which a legacy SSE move or restore wouldn't do:
+// it would leave the destination's upper bits unchanged.
+func avxMove(v *ssa.Value) bool {
+	return hasAVX(v) || v.Type.IsSIMD()
+}
+
 // zero 16 bytes at reg+off.
 func zero16(s *ssagen.State, reg int16, off int64, avx bool) {
 	//   MOVUPS  X15, off(ptrReg)
@@ -2763,6 +2825,53 @@ func simdRegBySize(reg int16, size int64) int16 {
 		return reg + (x86.REG_Z0 - x86.REG_X0)
 	}
 	panic("simdRegBySize: bad size")
+}
+
+// simdNarrowArg changes the source operand of p that is arg's register to
+// name the size-byte register instead. This is for instructions that read
+// only the low part of a SIMD value, such as a widening conversion from the
+// low half of a 256-bit vector, which takes an X register operand.
+//
+// For example, Int8x32.ExtendToInt16 reads only the low 128 bits of its
+// 256-bit Int8x32 receiver. By default, lowering picks register sizes to match
+// Go type sizes, which would lower it to
+//
+//	VPMOVSXBW Y1, Y0
+//
+// but this instruction encoding doesn't exist, because VPMOVSXBW takes a
+// 128-bit input, matching what it actually reads. In this case, the register
+// size does not match the Go type. simdNarrowArg(p, v.Args[0], 16) corrects
+// this lowering to
+//
+//	VPMOVSXBW X1, Y0
+func simdNarrowArg(p *obj.Prog, arg *ssa.Value, size int64) {
+	// Matching the operand by register is sound because the generated code
+	// calls simdNarrowArg right after the helper that built p from some SSA
+	// value v, and arg is one of v's vreg inputs, v.Args[i]. The helper named
+	// each vreg input of v by the full-width register of its Go type, so arg's
+	// full-width register is a source operand of p, and narrow operands are
+	// always vreg inputs. If arg's register matches no source operand, or
+	// more than one, we can't tell which operand to change, so fail rather
+	// than guess.
+	want := simdReg(arg)
+	var found *obj.Addr
+	match := func(a *obj.Addr) {
+		if a.Type != obj.TYPE_REG || a.Reg != want {
+			return
+		}
+		if found != nil {
+			base.Fatalf("simdNarrowArg: %v matches more than one source of %v", arg, p)
+		}
+		found = a
+	}
+	match(&p.From)
+	for i := range p.RestArgs {
+		match(&p.RestArgs[i].Addr)
+	}
+	if found == nil {
+		base.Fatalf("simdNarrowArg: %v is not a source of %v", arg, p)
+	}
+	found.Reg = simdRegBySize(arg.Reg(), size)
 }
 
 // XXX k mask

@@ -163,9 +163,14 @@ func makeDefaultUnmarshaler(t reflect.Type) *unmarshaler {
 	}
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeBoolMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		xe := export.Encoder(enc)
 		var stringify bool // always false except `string` tag with StringifyWithLegacySemantics
 		if mo.Flags.Has(jsonflags.TagFlags) {
@@ -180,7 +185,7 @@ func makeBoolMarshaler(t reflect.Type) *marshaler {
 
 		// Optimize for marshaling without preceding whitespace.
 		if optimizeCommon && !mo.Flags.Get(jsonflags.AnyWhitespace) && !stringify && !xe.Tokens.Last.NeedObjectName() {
-			xe.Buf = strconv.AppendBool(xe.Tokens.MayAppendDelim(xe.Buf, 't'), va.Bool())
+			xe.CommitBuffer(strconv.AppendBool(xe.Tokens.MayAppendDelim(xe.Buf, 't'), vm.Bool()))
 			xe.Tokens.Last.Increment()
 			if xe.NeedFlush() {
 				return xe.Flush()
@@ -189,20 +194,25 @@ func makeBoolMarshaler(t reflect.Type) *marshaler {
 		}
 
 		if stringify {
-			if va.Bool() {
+			if vm.Bool() {
 				return enc.WriteToken(jsontext.String("true"))
 			} else {
 				return enc.WriteToken(jsontext.String("false"))
 			}
 		}
-		return enc.WriteToken(jsontext.Bool(va.Bool()))
+		return enc.WriteToken(jsontext.Bool(vm.Bool()))
 	}
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeBoolUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		var stringify bool // always false except `string` tag with StringifyWithLegacySemantics
 		if uo.Flags.Has(jsonflags.TagFlags) {
 			stringify = uo.Flags.Get(jsonflags.StringTag) && uo.Flags.Get(jsonflags.StringifyWithLegacySemantics)
@@ -253,9 +263,14 @@ func makeBoolUnmarshaler(t reflect.Type) *unmarshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeStringMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		xe := export.Encoder(enc)
 		var stringify bool // always false except `string` tag with StringifyWithLegacySemantics
 		if mo.Flags.Has(jsonflags.TagFlags) {
@@ -269,13 +284,13 @@ func makeStringMarshaler(t reflect.Type) *marshaler {
 		}
 
 		// Optimize for marshaling without preceding whitespace.
-		s := va.String()
+		s := vm.String()
 		if optimizeCommon && !mo.Flags.Get(jsonflags.AnyWhitespace) && !stringify && !xe.Tokens.Last.NeedObjectName() {
 			b := xe.Buf
 			b = xe.Tokens.MayAppendDelim(b, '"')
 			b, err := jsonwire.AppendQuote(b, []byte(s), &mo.Flags)
 			if err == nil {
-				xe.Buf = b
+				xe.CommitBuffer(b)
 				xe.Tokens.Last.Increment()
 				if xe.NeedFlush() {
 					return xe.Flush()
@@ -302,9 +317,14 @@ func makeStringMarshaler(t reflect.Type) *marshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeStringUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		xd := export.Decoder(dec)
 		var stringify bool // always false except `string` tag with StringifyWithLegacySemantics
 		if uo.Flags.Has(jsonflags.TagFlags) {
@@ -378,6 +398,11 @@ func initMarshalBytes() {
 	appendEncodeBase64URL = base64URLEncoding.AppendEncode
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeBytesMarshaler(t reflect.Type, fnc *marshaler) *marshaler {
 	// NOTE: This handles both []~byte and [N]~byte.
 	// The v2 default is to treat a []namedByte as equivalent to []T
@@ -389,9 +414,9 @@ func makeBytesMarshaler(t reflect.Type, fnc *marshaler) *marshaler {
 	isNamedByte := t.Elem().PkgPath() != ""
 	hasMarshaler := implementsAny(t.Elem(), allMarshalerTypes...)
 	marshalBytesOnce.Do(initMarshalBytes)
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		if !mo.Flags.Get(jsonflags.FormatBytesWithLegacySemantics) && isNamedByte {
-			return marshalArray(enc, va, mo) // treat as []T or [N]T
+			return marshalArray(enc, vm, mo) // treat as []T or [N]T
 		}
 		xe := export.Encoder(enc)
 		appendEncode := appendEncodeBase64
@@ -413,22 +438,22 @@ func makeBytesMarshaler(t reflect.Type, fnc *marshaler) *marshaler {
 					appendEncode = appendEncodeBase16
 				case "array":
 					mo.Flags.Clear(jsonflags.FormatTag)
-					return marshalArray(enc, va, mo)
+					return marshalArray(enc, vm, mo)
 				default:
 					return newInvalidFormatError(enc, t)
 				}
-			case mo.Flags.Get(jsonflags.FormatByteArrayAsArray) && va.Kind() == reflect.Array:
-				return marshalArray(enc, va, mo)
+			case mo.Flags.Get(jsonflags.FormatByteArrayAsArray) && vm.Kind() == reflect.Array:
+				return marshalArray(enc, vm, mo)
 			case mo.Flags.Get(jsonflags.FormatBytesWithLegacySemantics) && hasMarshaler:
-				return marshalArray(enc, va, mo)
+				return marshalArray(enc, vm, mo)
 			}
-			if mo.Flags.Get(jsonflags.FormatNilSliceAsNull) && va.Kind() == reflect.Slice && va.IsNil() {
+			if mo.Flags.Get(jsonflags.FormatNilSliceAsNull) && vm.Kind() == reflect.Slice && vm.IsNil() {
 				// TODO: Provide an "emitempty" format override?
 				return enc.WriteToken(jsontext.Null)
 			}
 		}
 		return xe.AppendRaw('"', true, func(b []byte) ([]byte, error) {
-			return appendEncode(b, va.Bytes()), nil
+			return appendEncode(b, vm.ensureAddr().Bytes()), nil
 		})
 	}
 	return fnc
@@ -456,12 +481,17 @@ func initUnmarshalBytes() {
 	appendDecodeBase64URL, encodedLenBase64URL = base64URLEncoding.AppendDecode, base64URLEncoding.EncodedLen
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeBytesUnmarshaler(t reflect.Type, fnc *unmarshaler) *unmarshaler {
 	// NOTE: This handles both []~byte and [N]~byte.
 	unmarshalArray := fnc.fnc
 	isNamedByte := t.Elem().PkgPath() != ""
 	unmarshalBytesOnce.Do(initUnmarshalBytes)
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		if !uo.Flags.Get(jsonflags.FormatBytesWithLegacySemantics) && isNamedByte {
 			return unmarshalArray(dec, va, uo) // treat as []T or [N]T
 		}
@@ -550,9 +580,14 @@ func makeBytesUnmarshaler(t reflect.Type, fnc *unmarshaler) *unmarshaler {
 	return fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeIntMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		xe := export.Encoder(enc)
 		stringify := xe.Tokens.Last.NeedObjectName() || mo.Flags.Get(jsonflags.StringifyNumbers|jsonflags.StringTag)
 		if mo.Flags.Has(jsonflags.FormatTag) {
@@ -561,7 +596,7 @@ func makeIntMarshaler(t reflect.Type) *marshaler {
 
 		// Optimize for marshaling without preceding whitespace or string escaping.
 		if optimizeCommon && !mo.Flags.Get(jsonflags.AnyWhitespace) && !stringify {
-			xe.Buf = strconv.AppendInt(xe.Tokens.MayAppendDelim(xe.Buf, '0'), va.Int(), 10)
+			xe.CommitBuffer(strconv.AppendInt(xe.Tokens.MayAppendDelim(xe.Buf, '0'), vm.Int(), 10))
 			xe.Tokens.Last.Increment()
 			if xe.NeedFlush() {
 				return xe.Flush()
@@ -571,16 +606,21 @@ func makeIntMarshaler(t reflect.Type) *marshaler {
 
 		k := stringOrNumberKind(stringify)
 		return xe.AppendRaw(k, true, func(b []byte) ([]byte, error) {
-			return strconv.AppendInt(b, va.Int(), 10), nil
+			return strconv.AppendInt(b, vm.Int(), 10), nil
 		})
 	}
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeIntUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
 	bits := t.Bits()
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		xd := export.Decoder(dec)
 		stringify := xd.Tokens.Last.NeedObjectName() || uo.Flags.Get(jsonflags.StringifyNumbers|jsonflags.StringTag)
 		if uo.Flags.Has(jsonflags.FormatTag) {
@@ -609,7 +649,7 @@ func makeIntUnmarshaler(t reflect.Type) *unmarshaler {
 				// See https://go.dev/issue/75619
 				n, err := strconv.ParseInt(string(val), 10, bits)
 				if err != nil {
-					if string(val) == "null" {
+					if string(val) == "null" && uo.Flags.Get(jsonflags.StringTag) {
 						if !uo.Flags.Get(jsonflags.MergeWithLegacySemantics) {
 							va.SetInt(0)
 						}
@@ -654,9 +694,14 @@ func makeIntUnmarshaler(t reflect.Type) *unmarshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeUintMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		xe := export.Encoder(enc)
 		stringify := xe.Tokens.Last.NeedObjectName() || mo.Flags.Get(jsonflags.StringifyNumbers|jsonflags.StringTag)
 		if mo.Flags.Has(jsonflags.FormatTag) {
@@ -665,7 +710,7 @@ func makeUintMarshaler(t reflect.Type) *marshaler {
 
 		// Optimize for marshaling without preceding whitespace or string escaping.
 		if optimizeCommon && !mo.Flags.Get(jsonflags.AnyWhitespace) && !stringify {
-			xe.Buf = strconv.AppendUint(xe.Tokens.MayAppendDelim(xe.Buf, '0'), va.Uint(), 10)
+			xe.CommitBuffer(strconv.AppendUint(xe.Tokens.MayAppendDelim(xe.Buf, '0'), vm.Uint(), 10))
 			xe.Tokens.Last.Increment()
 			if xe.NeedFlush() {
 				return xe.Flush()
@@ -675,16 +720,21 @@ func makeUintMarshaler(t reflect.Type) *marshaler {
 
 		k := stringOrNumberKind(stringify)
 		return xe.AppendRaw(k, true, func(b []byte) ([]byte, error) {
-			return strconv.AppendUint(b, va.Uint(), 10), nil
+			return strconv.AppendUint(b, vm.Uint(), 10), nil
 		})
 	}
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeUintUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
 	bits := t.Bits()
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		xd := export.Decoder(dec)
 		stringify := xd.Tokens.Last.NeedObjectName() || uo.Flags.Get(jsonflags.StringifyNumbers|jsonflags.StringTag)
 		if uo.Flags.Has(jsonflags.FormatTag) {
@@ -713,7 +763,7 @@ func makeUintUnmarshaler(t reflect.Type) *unmarshaler {
 				// See https://go.dev/issue/75619
 				n, err := strconv.ParseUint(string(val), 10, bits)
 				if err != nil {
-					if string(val) == "null" {
+					if string(val) == "null" && uo.Flags.Get(jsonflags.StringTag) {
 						if !uo.Flags.Get(jsonflags.MergeWithLegacySemantics) {
 							va.SetUint(0)
 						}
@@ -749,10 +799,15 @@ func makeUintUnmarshaler(t reflect.Type) *unmarshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeFloatMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
 	bits := t.Bits()
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		xe := export.Encoder(enc)
 		stringify := xe.Tokens.Last.NeedObjectName() || mo.Flags.Get(jsonflags.StringifyNumbers|jsonflags.StringTag)
 		var allowNonFinite bool
@@ -764,12 +819,12 @@ func makeFloatMarshaler(t reflect.Type) *marshaler {
 			}
 		}
 
-		fv := va.Float()
+		fv := vm.Float()
 		if math.IsNaN(fv) || math.IsInf(fv, 0) {
 			if !allowNonFinite {
 				err := fmt.Errorf("unsupported value: %v", fv)
 				if mo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
-					err = &internal.ValueError{Val: va.Interface(), Err: err}
+					err = &internal.ValueError{Val: vm.Interface(), Err: err}
 				}
 				return newMarshalErrorBefore(enc, t, err)
 			}
@@ -778,7 +833,7 @@ func makeFloatMarshaler(t reflect.Type) *marshaler {
 
 		// Optimize for marshaling without preceding whitespace or string escaping.
 		if optimizeCommon && !mo.Flags.Get(jsonflags.AnyWhitespace) && !stringify {
-			xe.Buf = jsonwire.AppendFloat(xe.Tokens.MayAppendDelim(xe.Buf, '0'), fv, bits)
+			xe.CommitBuffer(jsonwire.AppendFloat(xe.Tokens.MayAppendDelim(xe.Buf, '0'), fv, bits))
 			xe.Tokens.Last.Increment()
 			if xe.NeedFlush() {
 				return xe.Flush()
@@ -788,16 +843,21 @@ func makeFloatMarshaler(t reflect.Type) *marshaler {
 
 		k := stringOrNumberKind(stringify)
 		return xe.AppendRaw(k, true, func(b []byte) ([]byte, error) {
-			return jsonwire.AppendFloat(b, va.Float(), bits), nil
+			return jsonwire.AppendFloat(b, vm.Float(), bits), nil
 		})
 	}
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeFloatUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
 	bits := t.Bits()
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		xd := export.Decoder(dec)
 		stringify := xd.Tokens.Last.NeedObjectName() || uo.Flags.Get(jsonflags.StringifyNumbers|jsonflags.StringTag)
 		var allowNonFinite bool
@@ -845,7 +905,7 @@ func makeFloatUnmarshaler(t reflect.Type) *unmarshaler {
 				// See https://go.dev/issue/75619
 				n, err := strconv.ParseFloat(string(val), bits)
 				if err != nil {
-					if string(val) == "null" {
+					if string(val) == "null" && uo.Flags.Get(jsonflags.StringTag) {
 						if !uo.Flags.Get(jsonflags.MergeWithLegacySemantics) {
 							va.SetFloat(0)
 						}
@@ -876,6 +936,11 @@ func makeFloatUnmarshaler(t reflect.Type) *unmarshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeMapMarshaler(t reflect.Type) *marshaler {
 	// NOTE: The logic below disables namespaces for tracking duplicate names
 	// when handling map keys with a unique representation.
@@ -896,14 +961,14 @@ func makeMapMarshaler(t reflect.Type) *marshaler {
 	}
 	nillableLegacyKey := t.Key().Kind() == reflect.Pointer &&
 		implementsAny(t.Key(), textMarshalerType, textAppenderType)
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		// Check for cycles.
 		xe := export.Encoder(enc)
 		if xe.Tokens.Depth() > startDetectingCyclesAfter {
-			if err := visitPointer(&xe.SeenPointers, va.Value, mo); err != nil {
+			if err := visitPointer(&xe.SeenPointers, vm.Value, mo); err != nil {
 				return newMarshalErrorBefore(enc, t, err)
 			}
-			defer leavePointer(&xe.SeenPointers, va.Value)
+			defer leavePointer(&xe.SeenPointers, vm.Value)
 		}
 
 		emitNull := mo.Flags.Get(jsonflags.FormatNilMapAsNull)
@@ -924,14 +989,14 @@ func makeMapMarshaler(t reflect.Type) *marshaler {
 		}
 
 		// Handle empty maps.
-		n := va.Len()
+		n := vm.Len()
 		if n == 0 {
-			if emitNull && va.IsNil() {
+			if emitNull && vm.IsNil() {
 				return enc.WriteToken(jsontext.Null)
 			}
 			// Optimize for marshaling an empty map without any preceding whitespace.
 			if optimizeCommon && !mo.Flags.Get(jsonflags.AnyWhitespace) && !xe.Tokens.Last.NeedObjectName() {
-				xe.Buf = append(xe.Tokens.MayAppendDelim(xe.Buf, '{'), "{}"...)
+				xe.CommitBuffer(append(xe.Tokens.MayAppendDelim(xe.Buf, '{'), "{}"...))
 				xe.Tokens.Last.Increment()
 				if xe.NeedFlush() {
 					return xe.Flush()
@@ -954,53 +1019,53 @@ func makeMapMarshaler(t reflect.Type) *marshaler {
 				marshalVal, _ = mo.Marshalers.(*Marshalers).lookup(marshalVal, t.Elem())
 				nonDefaultKey = nonDefaultKey || ok
 			}
-			k := newAddressableValue(t.Key())
-			v := newAddressableValue(t.Elem())
+			mka := newAddressableValue(t.Key())  // temporary addressable key for each map entry
+			mva := newAddressableValue(t.Elem()) // temporary addressable value for each map entry
 
 			// A Go map guarantees that each entry has a unique key.
 			// As such, disable the expensive duplicate name check if we know
 			// that every Go key will serialize as a unique JSON string.
-			if !nonDefaultKey && mapKeyWithUniqueRepresentation(k.Kind(), mo.Flags.Get(jsonflags.AllowInvalidUTF8)) {
+			if !nonDefaultKey && mapKeyWithUniqueRepresentation(mka.Kind(), mo.Flags.Get(jsonflags.AllowInvalidUTF8)) {
 				xe.Tokens.Last.DisableNamespace()
 			}
 
 			switch {
 			case !mo.Flags.Get(jsonflags.Deterministic) || n <= 1:
-				for iter := va.Value.MapRange(); iter.Next(); {
-					k.SetIterKey(iter)
-					err := marshalKey(enc, k, mo)
+				for iter := vm.Value.MapRange(); iter.Next(); {
+					mka.SetIterKey(iter)
+					err := marshalKey(enc, maybeAddressableValue(mka), mo)
 					if err != nil {
 						if mo.Flags.Get(jsonflags.CallMethodsWithLegacySemantics) &&
-							errors.Is(err, jsontext.ErrNonStringName) && nillableLegacyKey && k.IsNil() {
+							errors.Is(err, jsontext.ErrNonStringName) && nillableLegacyKey && mka.IsNil() {
 							err = enc.WriteToken(jsontext.String(""))
 						}
 						if err != nil {
 							if serr, ok := err.(*jsontext.SyntacticError); ok && serr.Err == jsontext.ErrNonStringName {
-								err = newMarshalErrorBefore(enc, k.Type(), err)
+								err = newMarshalErrorBefore(enc, mka.Type(), err)
 							}
 							return err
 						}
 					}
-					v.SetIterValue(iter)
-					if err := marshalVal(enc, v, mo); err != nil {
+					mva.SetIterValue(iter)
+					if err := marshalVal(enc, maybeAddressableValue(mva), mo); err != nil {
 						return err
 					}
 				}
 			case !nonDefaultKey && t.Key().Kind() == reflect.String:
 				names := getStrings(n)
-				for i, iter := 0, va.Value.MapRange(); i < n && iter.Next(); i++ {
-					k.SetIterKey(iter)
-					(*names)[i] = k.String()
+				for i, iter := 0, vm.Value.MapRange(); i < n && iter.Next(); i++ {
+					mka.SetIterKey(iter)
+					(*names)[i] = mka.String()
 				}
 				slices.Sort(*names)
 				for _, name := range *names {
 					if err := enc.WriteToken(jsontext.String(name)); err != nil {
 						return err
 					}
-					// TODO(https://go.dev/issue/57061): Use v.SetMapIndexOf.
-					k.SetString(name)
-					v.Set(va.MapIndex(k.Value))
-					if err := marshalVal(enc, v, mo); err != nil {
+					// TODO(https://go.dev/issue/57061): Use mva.SetMapIndexOf.
+					mka.SetString(name)
+					mva.Set(vm.MapIndex(mka.Value))
+					if err := marshalVal(enc, maybeAddressableValue(mva), mo); err != nil {
 						return err
 					}
 				}
@@ -1008,33 +1073,33 @@ func makeMapMarshaler(t reflect.Type) *marshaler {
 			default:
 				type member struct {
 					name string // unquoted name
-					key  addressableValue
-					val  addressableValue
+					key  alwaysAddressableValue
+					val  alwaysAddressableValue
 				}
 				members := make([]member, n)
 				keys := reflect.MakeSlice(reflect.SliceOf(t.Key()), n, n)
 				vals := reflect.MakeSlice(reflect.SliceOf(t.Elem()), n, n)
-				for i, iter := 0, va.Value.MapRange(); i < n && iter.Next(); i++ {
+				for i, iter := 0, vm.Value.MapRange(); i < n && iter.Next(); i++ {
 					// Marshal the member name.
-					k := addressableValue{keys.Index(i), true} // indexed slice element is always addressable
-					k.SetIterKey(iter)
-					v := addressableValue{vals.Index(i), true} // indexed slice element is always addressable
-					v.SetIterValue(iter)
-					err := marshalKey(enc, k, mo)
+					mka := alwaysAddressableValue{keys.Index(i), true} // indexed slice element is always addressable
+					mka.SetIterKey(iter)
+					mva := alwaysAddressableValue{vals.Index(i), true} // indexed slice element is always addressable
+					mva.SetIterValue(iter)
+					err := marshalKey(enc, maybeAddressableValue(mka), mo)
 					if err != nil {
 						if mo.Flags.Get(jsonflags.CallMethodsWithLegacySemantics) &&
-							errors.Is(err, jsontext.ErrNonStringName) && nillableLegacyKey && k.IsNil() {
+							errors.Is(err, jsontext.ErrNonStringName) && nillableLegacyKey && mka.IsNil() {
 							err = enc.WriteToken(jsontext.String(""))
 						}
 						if err != nil {
 							if serr, ok := err.(*jsontext.SyntacticError); ok && serr.Err == jsontext.ErrNonStringName {
-								err = newMarshalErrorBefore(enc, k.Type(), err)
+								err = newMarshalErrorBefore(enc, mka.Type(), err)
 							}
 							return err
 						}
 					}
 					name := xe.UnwriteOnlyObjectMemberName()
-					members[i] = member{name, k, v}
+					members[i] = member{name, mka, mva}
 				}
 				// TODO: If AllowDuplicateNames is enabled, then sort according
 				// to reflect.Value as well if the names are equal.
@@ -1046,7 +1111,7 @@ func makeMapMarshaler(t reflect.Type) *marshaler {
 					if err := enc.WriteToken(jsontext.String(member.name)); err != nil {
 						return err
 					}
-					if err := marshalVal(enc, member.val, mo); err != nil {
+					if err := marshalVal(enc, maybeAddressableValue(member.val), mo); err != nil {
 						return err
 					}
 				}
@@ -1060,6 +1125,11 @@ func makeMapMarshaler(t reflect.Type) *marshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeMapUnmarshaler(t reflect.Type) *unmarshaler {
 	// NOTE: The logic below disables namespaces for tracking duplicate names
 	// when handling map keys with a unique representation.
@@ -1078,7 +1148,7 @@ func makeMapUnmarshaler(t reflect.Type) *unmarshaler {
 		keyFncs = lookupUnmarshaler(t.Key())
 		valFncs = lookupUnmarshaler(t.Elem())
 	}
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		xd := export.Decoder(dec)
 		if uo.Flags.Has(jsonflags.TagFlags) {
 			if uo.Flags.Get(jsonflags.StringTag) && !uo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
@@ -1116,8 +1186,8 @@ func makeMapUnmarshaler(t reflect.Type) *unmarshaler {
 				unmarshalVal, _ = uo.Unmarshalers.(*Unmarshalers).lookup(unmarshalVal, t.Elem())
 				nonDefaultKey = nonDefaultKey || ok
 			}
-			k := newAddressableValue(t.Key())
-			v := newAddressableValue(t.Elem())
+			mka := newAddressableValue(t.Key())  // temporary addressable key for each map entry
+			mva := newAddressableValue(t.Elem()) // temporary addressable value for each map entry
 
 			// Manually check for duplicate entries by virtue of whether the
 			// unmarshaled key already exists in the destination Go map.
@@ -1125,7 +1195,7 @@ func makeMapUnmarshaler(t reflect.Type) *unmarshaler {
 			// will be rejected as duplicates since they semantically refer
 			// to the same Go value. This is an unusual interaction
 			// between syntax and semantics, but is more correct.
-			if !nonDefaultKey && mapKeyWithUniqueRepresentation(k.Kind(), uo.Flags.Get(jsonflags.AllowInvalidUTF8)) {
+			if !nonDefaultKey && mapKeyWithUniqueRepresentation(mka.Kind(), uo.Flags.Get(jsonflags.AllowInvalidUTF8)) {
 				xd.Tokens.Last.DisableNamespace()
 			}
 
@@ -1135,14 +1205,14 @@ func makeMapUnmarshaler(t reflect.Type) *unmarshaler {
 			// whether the input had a duplicate name.
 			var seen reflect.Value
 			if !uo.Flags.Get(jsonflags.AllowDuplicateNames) && va.Len() > 0 {
-				seen = reflect.MakeMap(reflect.MapOf(k.Type(), emptyStructType))
+				seen = reflect.MakeMap(reflect.MapOf(mka.Type(), emptyStructType))
 			}
 
 			var errUnmarshal error
 			for dec.PeekKind() != '}' {
 				// Unmarshal the map entry key.
-				k.SetZero()
-				err := unmarshalKey(dec, k, uo)
+				mka.SetZero()
+				err := unmarshalKey(dec, mka, uo)
 				if err != nil {
 					if isFatalError(err, uo.Flags) {
 						return err
@@ -1153,8 +1223,8 @@ func makeMapUnmarshaler(t reflect.Type) *unmarshaler {
 					errUnmarshal = cmp.Or(errUnmarshal, err)
 					continue
 				}
-				if k.Kind() == reflect.Interface && !k.IsNil() && !k.Elem().Type().Comparable() {
-					err := newUnmarshalErrorAfter(dec, t, fmt.Errorf("invalid incomparable key type %v", k.Elem().Type()))
+				if mka.Kind() == reflect.Interface && !mka.IsNil() && !mka.Elem().Type().Comparable() {
+					err := newUnmarshalErrorAfter(dec, t, fmt.Errorf("invalid incomparable key type %v", mka.Elem().Type()))
 					if !uo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
 						return err
 					}
@@ -1166,26 +1236,26 @@ func makeMapUnmarshaler(t reflect.Type) *unmarshaler {
 				}
 
 				// Check if a pre-existing map entry value exists for this key.
-				if v2 := va.MapIndex(k.Value); v2.IsValid() {
-					if !uo.Flags.Get(jsonflags.AllowDuplicateNames) && (!seen.IsValid() || seen.MapIndex(k.Value).IsValid()) {
+				if v2 := va.MapIndex(mka.Value); v2.IsValid() {
+					if !uo.Flags.Get(jsonflags.AllowDuplicateNames) && (!seen.IsValid() || seen.MapIndex(mka.Value).IsValid()) {
 						// TODO: Unread the object name.
 						name := xd.PreviousTokenOrValue()
 						return newDuplicateNameError(dec.StackPointer(), nil, dec.InputOffset()-len64(name))
 					}
 					if !uo.Flags.Get(jsonflags.MergeWithLegacySemantics) {
-						v.Set(v2)
+						mva.Set(v2)
 					} else {
-						v.SetZero()
+						mva.SetZero()
 					}
 				} else {
-					v.SetZero()
+					mva.SetZero()
 				}
 
 				// Unmarshal the map entry value.
-				err = unmarshalVal(dec, v, uo)
-				va.SetMapIndex(k.Value, v.Value)
+				err = unmarshalVal(dec, mva, uo)
+				va.SetMapIndex(mka.Value, mva.Value)
 				if seen.IsValid() {
-					seen.SetMapIndex(k.Value, reflect.Zero(emptyStructType))
+					seen.SetMapIndex(mka.Value, reflect.Zero(emptyStructType))
 				}
 				if err != nil {
 					if isFatalError(err, uo.Flags) {
@@ -1228,6 +1298,11 @@ func mapKeyWithUniqueRepresentation(k reflect.Kind, allowInvalidUTF8 bool) bool 
 var errNilField = errors.New("cannot set embedded pointer to unexported struct type")
 var errInvalidStringTag = errors.New("invalid use of `string` tag option")
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeStructMarshaler(t reflect.Type) *marshaler {
 	// NOTE: The logic below disables namespaces for tracking duplicate names
 	// and does the tracking locally with an efficient bit-set based on which
@@ -1252,7 +1327,7 @@ func makeStructMarshaler(t reflect.Type) *marshaler {
 			embeddedFallbackFnc = lookupMarshaler(indirectType(fields.embeddedFallback.typ).Elem())
 		}
 	}
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		xe := export.Encoder(enc)
 		if mo.Flags.Has(jsonflags.TagFlags) {
 			if mo.Flags.Get(jsonflags.StringTag) && !mo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
@@ -1277,7 +1352,7 @@ func makeStructMarshaler(t reflect.Type) *marshaler {
 		xe.Tokens.Last.DisableNamespace() // we manually ensure unique names below
 		for i := range fields.flattened {
 			f := &fields.flattened[i]
-			v := addressableValue{va.Field(f.index0), va.forcedAddr} // addressable if struct value is addressable
+			v := maybeAddressableValue{vm.Field(f.index0), vm.legacyNotAddressable} // addressable if struct value is addressable
 			if len(f.index) > 0 {
 				v = v.fieldByIndex(f.index, false)
 				if !v.IsValid() {
@@ -1293,7 +1368,7 @@ func makeStructMarshaler(t reflect.Type) *marshaler {
 			}
 
 			// Check for the legacy definition of omitempty.
-			if f.omitempty && mo.Flags.Get(jsonflags.OmitEmptyWithLegacySemantics) && isLegacyEmpty(v) {
+			if f.omitempty && mo.Flags.Get(jsonflags.OmitEmptyWithLegacySemantics) && isLegacyEmpty(v.Value) {
 				continue
 			}
 
@@ -1344,7 +1419,7 @@ func makeStructMarshaler(t reflect.Type) *marshaler {
 				} else {
 					b, _ = jsonwire.AppendQuote(b, []byte(f.name), &mo.Flags)
 				}
-				xe.Buf = b
+				xe.CommitBuffer(b)
 				xe.Names.ReplaceLastQuotedOffset(n0)
 				xe.Tokens.Last.Increment()
 			} else {
@@ -1410,7 +1485,7 @@ func makeStructMarshaler(t reflect.Type) *marshaler {
 					return xe.Namespaces.Last().InsertUnquoted(name)
 				}
 			}
-			if err := marshalEmbeddedFallbackAll(enc, va, mo, fields.embeddedFallback, embeddedFallbackFnc, insertUnquotedName); err != nil {
+			if err := marshalEmbeddedFallbackAll(enc, vm, mo, fields.embeddedFallback, embeddedFallbackFnc, insertUnquotedName); err != nil {
 				return err
 			}
 		}
@@ -1422,6 +1497,11 @@ func makeStructMarshaler(t reflect.Type) *marshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeStructUnmarshaler(t reflect.Type) *unmarshaler {
 	// NOTE: The logic below disables namespaces for tracking duplicate names
 	// and does the tracking locally with an efficient bit-set based on which
@@ -1446,7 +1526,7 @@ func makeStructUnmarshaler(t reflect.Type) *unmarshaler {
 			embeddedFallbackFnc = lookupUnmarshaler(indirectType(fields.embeddedFallback.typ).Elem())
 		}
 	}
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		xd := export.Decoder(dec)
 		if uo.Flags.Has(jsonflags.TagFlags) {
 			if uo.Flags.Get(jsonflags.StringTag) && !uo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
@@ -1548,7 +1628,7 @@ func makeStructUnmarshaler(t reflect.Type) *unmarshaler {
 					uo.Flags.Set(jsonflags.FormatTag | 1)
 					uo.Format = f.format
 				}
-				v := addressableValue{va.Field(f.index0), va.forcedAddr} // addressable if struct value is addressable
+				v := alwaysAddressableValue{va.Field(f.index0), va.legacyNotAddressable} // addressable if struct value is addressable
 				if len(f.index) > 0 {
 					v = v.fieldByIndex(f.index, true)
 					if !v.IsValid() {
@@ -1557,7 +1637,7 @@ func makeStructUnmarshaler(t reflect.Type) *unmarshaler {
 							return err
 						}
 						errUnmarshal = cmp.Or(errUnmarshal, err)
-						unmarshal = func(dec *jsontext.Decoder, _ addressableValue, _ *jsonopts.Struct) error {
+						unmarshal = func(dec *jsontext.Decoder, _ alwaysAddressableValue, _ *jsonopts.Struct) error {
 							return dec.SkipValue()
 						}
 					}
@@ -1582,32 +1662,8 @@ func makeStructUnmarshaler(t reflect.Type) *unmarshaler {
 	return &fnc
 }
 
-func (va addressableValue) fieldByIndex(index []int, mayAlloc bool) addressableValue {
-	for _, i := range index {
-		va = va.indirect(mayAlloc)
-		if !va.IsValid() {
-			return va
-		}
-		va = addressableValue{va.Field(i), va.forcedAddr} // addressable if struct value is addressable
-	}
-	return va
-}
-
-func (va addressableValue) indirect(mayAlloc bool) addressableValue {
-	if va.Kind() == reflect.Pointer {
-		if va.IsNil() {
-			if !mayAlloc || !va.CanSet() {
-				return addressableValue{}
-			}
-			va.Set(reflect.New(va.Type().Elem()))
-		}
-		va = addressableValue{va.Elem(), false} // dereferenced pointer is always addressable
-	}
-	return va
-}
-
 // isLegacyEmpty reports whether a value is empty according to the v1 definition.
-func isLegacyEmpty(v addressableValue) bool {
+func isLegacyEmpty(v reflect.Value) bool {
 	// Equivalent to encoding/json.isEmptyValue@v1.21.0.
 	switch v.Kind() {
 	case reflect.Bool:
@@ -1626,6 +1682,11 @@ func isLegacyEmpty(v addressableValue) bool {
 	return false
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeSliceMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
 	var (
@@ -1635,14 +1696,14 @@ func makeSliceMarshaler(t reflect.Type) *marshaler {
 	init := func() {
 		valFncs = lookupMarshaler(t.Elem())
 	}
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		// Check for cycles.
 		xe := export.Encoder(enc)
 		if xe.Tokens.Depth() > startDetectingCyclesAfter {
-			if err := visitPointer(&xe.SeenPointers, va.Value, mo); err != nil {
+			if err := visitPointer(&xe.SeenPointers, vm.Value, mo); err != nil {
 				return newMarshalErrorBefore(enc, t, err)
 			}
-			defer leavePointer(&xe.SeenPointers, va.Value)
+			defer leavePointer(&xe.SeenPointers, vm.Value)
 		}
 
 		emitNull := mo.Flags.Get(jsonflags.FormatNilSliceAsNull)
@@ -1663,14 +1724,14 @@ func makeSliceMarshaler(t reflect.Type) *marshaler {
 		}
 
 		// Handle empty slices.
-		n := va.Len()
+		n := vm.Len()
 		if n == 0 {
-			if emitNull && va.IsNil() {
+			if emitNull && vm.IsNil() {
 				return enc.WriteToken(jsontext.Null)
 			}
 			// Optimize for marshaling an empty slice without any preceding whitespace.
 			if optimizeCommon && !mo.Flags.Get(jsonflags.AnyWhitespace) && !xe.Tokens.Last.NeedObjectName() {
-				xe.Buf = append(xe.Tokens.MayAppendDelim(xe.Buf, '['), "[]"...)
+				xe.CommitBuffer(append(xe.Tokens.MayAppendDelim(xe.Buf, '['), "[]"...))
 				xe.Tokens.Last.Increment()
 				if xe.NeedFlush() {
 					return xe.Flush()
@@ -1688,7 +1749,7 @@ func makeSliceMarshaler(t reflect.Type) *marshaler {
 			marshal, _ = mo.Marshalers.(*Marshalers).lookup(marshal, t.Elem())
 		}
 		for i := range n {
-			v := addressableValue{va.Index(i), false} // indexed slice element is always addressable
+			v := maybeAddressableValue{vm.Index(i), false} // indexed slice element is always addressable
 			if err := marshal(enc, v, mo); err != nil {
 				return err
 			}
@@ -1701,6 +1762,11 @@ func makeSliceMarshaler(t reflect.Type) *marshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeSliceUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
 	var (
@@ -1711,7 +1777,7 @@ func makeSliceUnmarshaler(t reflect.Type) *unmarshaler {
 		valFncs = lookupUnmarshaler(t.Elem())
 	}
 	emptySlice := reflect.MakeSlice(t, 0, 0)
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		if uo.Flags.Has(jsonflags.TagFlags) {
 			if uo.Flags.Get(jsonflags.StringTag) && !uo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
 				return newUnmarshalErrorBeforeWithSkipping(dec, t, errInvalidStringTag)
@@ -1754,7 +1820,7 @@ func makeSliceUnmarshaler(t reflect.Type) *unmarshaler {
 					va.SetLen(cap)
 					mustZero = false // reflect.Value.Grow ensures new capacity is zero-initialized
 				}
-				v := addressableValue{va.Index(i), false} // indexed slice element is always addressable
+				v := alwaysAddressableValue{va.Index(i), false} // indexed slice element is always addressable
 				i++
 				if mustZero && !uo.Flags.Get(jsonflags.MergeWithLegacySemantics) {
 					v.SetZero()
@@ -1785,6 +1851,11 @@ func makeSliceUnmarshaler(t reflect.Type) *unmarshaler {
 var errArrayUnderflow = errors.New("too few array elements")
 var errArrayOverflow = errors.New("too many array elements")
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeArrayMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
 	var (
@@ -1795,7 +1866,7 @@ func makeArrayMarshaler(t reflect.Type) *marshaler {
 		valFncs = lookupMarshaler(t.Elem())
 	}
 	n := t.Len()
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		if mo.Flags.Has(jsonflags.TagFlags) {
 			if mo.Flags.Get(jsonflags.StringTag) && !mo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
 				return newMarshalErrorBefore(enc, t, errInvalidStringTag)
@@ -1813,7 +1884,7 @@ func makeArrayMarshaler(t reflect.Type) *marshaler {
 			marshal, _ = mo.Marshalers.(*Marshalers).lookup(marshal, t.Elem())
 		}
 		for i := range n {
-			v := addressableValue{va.Index(i), va.forcedAddr} // indexed array element is addressable if array is addressable
+			v := maybeAddressableValue{vm.Index(i), vm.legacyNotAddressable} // indexed array element is addressable if array is addressable
 			if err := marshal(enc, v, mo); err != nil {
 				return err
 			}
@@ -1826,6 +1897,11 @@ func makeArrayMarshaler(t reflect.Type) *marshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeArrayUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
 	var (
@@ -1836,7 +1912,7 @@ func makeArrayUnmarshaler(t reflect.Type) *unmarshaler {
 		valFncs = lookupUnmarshaler(t.Elem())
 	}
 	n := t.Len()
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		if uo.Flags.Has(jsonflags.TagFlags) {
 			if uo.Flags.Get(jsonflags.StringTag) && !uo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
 				return newUnmarshalErrorBeforeWithSkipping(dec, t, errInvalidStringTag)
@@ -1872,7 +1948,7 @@ func makeArrayUnmarshaler(t reflect.Type) *unmarshaler {
 					err = errArrayOverflow
 					continue
 				}
-				v := addressableValue{va.Index(i), va.forcedAddr} // indexed array element is addressable if array is addressable
+				v := alwaysAddressableValue{va.Index(i), va.legacyNotAddressable} // indexed array element is addressable if array is addressable
 				if !uo.Flags.Get(jsonflags.MergeWithLegacySemantics) {
 					v.SetZero()
 				}
@@ -1901,6 +1977,11 @@ func makeArrayUnmarshaler(t reflect.Type) *unmarshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makePointerMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
 	var (
@@ -1910,14 +1991,14 @@ func makePointerMarshaler(t reflect.Type) *marshaler {
 	init := func() {
 		valFncs = lookupMarshaler(t.Elem())
 	}
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		// Check for cycles.
 		xe := export.Encoder(enc)
 		if xe.Tokens.Depth() > startDetectingCyclesAfter {
-			if err := visitPointer(&xe.SeenPointers, va.Value, mo); err != nil {
+			if err := visitPointer(&xe.SeenPointers, vm.Value, mo); err != nil {
 				return newMarshalErrorBefore(enc, t, err)
 			}
-			defer leavePointer(&xe.SeenPointers, va.Value)
+			defer leavePointer(&xe.SeenPointers, vm.Value)
 		}
 
 		// NOTE: Struct.Format is forwarded to underlying marshal.
@@ -1927,7 +2008,7 @@ func makePointerMarshaler(t reflect.Type) *marshaler {
 			}
 			mo.Flags.Clear(jsonflags.StringTag) // the `string` tag option does not apply to nested pointers
 		}
-		if va.IsNil() {
+		if vm.IsNil() {
 			return enc.WriteToken(jsontext.Null)
 		}
 		once.Do(init)
@@ -1935,12 +2016,17 @@ func makePointerMarshaler(t reflect.Type) *marshaler {
 		if mo.Marshalers != nil {
 			marshal, _ = mo.Marshalers.(*Marshalers).lookup(marshal, t.Elem())
 		}
-		v := addressableValue{va.Elem(), false} // dereferenced pointer is always addressable
+		v := maybeAddressableValue{vm.Elem(), false} // dereferenced pointer is always addressable
 		return marshal(enc, v, mo)
 	}
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makePointerUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
 	var (
@@ -1950,7 +2036,7 @@ func makePointerUnmarshaler(t reflect.Type) *unmarshaler {
 	init := func() {
 		valFncs = lookupUnmarshaler(t.Elem())
 	}
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		// NOTE: Struct.Format is forwarded to underlying unmarshal.
 		if dec.PeekKind() == 'n' {
 			if _, err := dec.ReadToken(); err != nil {
@@ -1973,7 +2059,7 @@ func makePointerUnmarshaler(t reflect.Type) *unmarshaler {
 		if va.IsNil() {
 			va.Set(reflect.New(t.Elem()))
 		}
-		v := addressableValue{va.Elem(), false} // dereferenced pointer is always addressable
+		v := alwaysAddressableValue{va.Elem(), false} // dereferenced pointer is always addressable
 		if err := unmarshal(dec, v, uo); err != nil {
 			return err
 		}
@@ -1993,20 +2079,25 @@ func makePointerUnmarshaler(t reflect.Type) *unmarshaler {
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeInterfaceMarshaler(t reflect.Type) *marshaler {
-	// NOTE: Values retrieved from an interface are not addressable,
-	// so we shallow copy the values to make them addressable and
-	// store them back into the interface afterwards.
+	// NOTE: Values retrieved from an interface are not addressable.
+	// Marshal passes them through as is, and the marshaler for the
+	// underlying type copies them only if it needs an address.
 
 	var fnc marshaler
 	var whichMarshaler reflect.Type
 	for _, iface := range allMarshalerTypes {
 		if t.Implements(iface) {
-			whichMarshaler = t
+			whichMarshaler = iface
 			break
 		}
 	}
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		if mo.Flags.Has(jsonflags.TagFlags) {
 			if mo.Flags.Get(jsonflags.StringTag) {
 				if !mo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
@@ -2020,51 +2111,55 @@ func makeInterfaceMarshaler(t reflect.Type) *marshaler {
 				return newInvalidFormatError(enc, t)
 			}
 		}
-		if va.IsNil() {
+		if vm.IsNil() {
 			return enc.WriteToken(jsontext.Null)
 		} else if mo.Flags.Get(jsonflags.CallMethodsWithLegacySemantics) && whichMarshaler != nil {
 			// The marshaler for a pointer never calls the method on a nil receiver.
 			// Wrap the nil pointer within a struct type so that marshal
 			// instead appears on a value receiver and may be called.
-			if va.Elem().Kind() == reflect.Pointer && va.Elem().IsNil() {
-				v2 := newAddressableValue(whichMarshaler)
+			if vm.Elem().Kind() == reflect.Pointer && vm.Elem().IsNil() {
+				va := newAddressableValue(whichMarshaler)
 				switch whichMarshaler {
 				case jsonMarshalerToType:
-					v2.Set(reflect.ValueOf(struct{ MarshalerTo }{va.Elem().Interface().(MarshalerTo)}))
+					va.Set(reflect.ValueOf(struct{ MarshalerTo }{vm.Elem().Interface().(MarshalerTo)}))
 				case jsonMarshalerType:
-					v2.Set(reflect.ValueOf(struct{ Marshaler }{va.Elem().Interface().(Marshaler)}))
+					va.Set(reflect.ValueOf(struct{ Marshaler }{vm.Elem().Interface().(Marshaler)}))
 				case textAppenderType:
-					v2.Set(reflect.ValueOf(struct{ encoding.TextAppender }{va.Elem().Interface().(encoding.TextAppender)}))
+					va.Set(reflect.ValueOf(struct{ encoding.TextAppender }{vm.Elem().Interface().(encoding.TextAppender)}))
 				case textMarshalerType:
-					v2.Set(reflect.ValueOf(struct{ encoding.TextMarshaler }{va.Elem().Interface().(encoding.TextMarshaler)}))
+					va.Set(reflect.ValueOf(struct{ encoding.TextMarshaler }{vm.Elem().Interface().(encoding.TextMarshaler)}))
 				}
-				va = v2
+				vm = maybeAddressableValue(va)
 			}
-		}
-		v := newAddressableValue(va.Elem().Type())
-		v.Set(va.Elem())
-		marshal := lookupMarshaler(v.Type()).fnc
-		if mo.Marshalers != nil {
-			marshal, _ = mo.Marshalers.(*Marshalers).lookup(marshal, v.Type())
 		}
 		// Optimize for the any type if there are no special options.
 		if optimizeCommon &&
 			t == anyType && !mo.Flags.Get(jsonflags.StringifyNumbers|jsonflags.TagFlags) &&
 			(mo.Marshalers == nil || !mo.Marshalers.(*Marshalers).fromAny) {
-			return marshalValueAny(enc, va.Elem().Interface(), mo)
+			return marshalValueAny(enc, vm.Elem().Interface(), mo)
 		}
-		return marshal(enc, v, mo)
+		ve := maybeAddressableValue{vm.Elem(), true} // values retrieved from an interface are not addressable
+		marshal := lookupMarshaler(ve.Type()).fnc
+		if mo.Marshalers != nil {
+			marshal, _ = mo.Marshalers.(*Marshalers).lookup(marshal, ve.Type())
+		}
+		return marshal(enc, ve, mo)
 	}
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeInterfaceUnmarshaler(t reflect.Type) *unmarshaler {
 	// NOTE: Values retrieved from an interface are not addressable,
 	// so we shallow copy the values to make them addressable and
 	// store them back into the interface afterwards.
 
 	var fnc unmarshaler
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		if uo.Flags.Has(jsonflags.TagFlags) {
 			if uo.Flags.Get(jsonflags.StringTag) {
 				if !uo.Flags.Get(jsonflags.ReportErrorsWithLegacySemantics) {
@@ -2104,7 +2199,7 @@ func makeInterfaceUnmarshaler(t reflect.Type) *unmarshaler {
 			va.SetZero()
 			return nil
 		}
-		var v addressableValue
+		var v alwaysAddressableValue
 		if va.IsNil() {
 			// Optimize for the any type if there are no special options.
 			// We do not care about stringified numbers since JSON strings
@@ -2134,7 +2229,7 @@ func makeInterfaceUnmarshaler(t reflect.Type) *unmarshaler {
 				v = newAddressableValue(stringType)
 			case '0':
 				if uo.Flags.Get(jsonflags.UnmarshalAnyWithRawNumber) {
-					v = addressableValue{reflect.ValueOf(internal.NewRawNumber()).Elem(), true}
+					v = alwaysAddressableValue{reflect.ValueOf(internal.NewRawNumber()).Elem(), true}
 				} else {
 					v = newAddressableValue(float64Type)
 				}
@@ -2177,17 +2272,27 @@ func isAnyType(t reflect.Type) bool {
 	return t == anyType || anyType.Implements(t)
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeInvalidMarshaler(t reflect.Type) *marshaler {
 	var fnc marshaler
-	fnc.fnc = func(enc *jsontext.Encoder, va addressableValue, mo *jsonopts.Struct) error {
+	fnc.fnc = func(enc *jsontext.Encoder, vm maybeAddressableValue, mo *jsonopts.Struct) error {
 		return newMarshalErrorBefore(enc, t, nil)
 	}
 	return &fnc
 }
 
+// TODO(go.dev/issue/81380): Inlining this function prevents the closures
+// below from being analyzed for inlining.
+// This is purposefully and temporarily ugly while waiting for #81380.
+//
+//go:noinline
 func makeInvalidUnmarshaler(t reflect.Type) *unmarshaler {
 	var fnc unmarshaler
-	fnc.fnc = func(dec *jsontext.Decoder, va addressableValue, uo *jsonopts.Struct) error {
+	fnc.fnc = func(dec *jsontext.Decoder, va alwaysAddressableValue, uo *jsonopts.Struct) error {
 		// Under legacy error semantics, unmarshal continues on even with errors.
 		// Thus, always consume the value first.
 		// As a special-case, null is permitted for unsupported types.

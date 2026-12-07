@@ -345,7 +345,7 @@ func (check *Checker) newNamedInstance(pos token.Pos, orig *Named, targs []Type,
 	assert(len(targs) > 0)
 
 	obj := NewTypeName(pos, orig.obj.pkg, orig.obj.name, nil)
-	inst := &instance{orig: orig, targs: newTypeList(targs)}
+	inst := &instance{orig: orig, targs: NewTypeList(targs)}
 
 	// Only pass the expanding context to the new instance if their packages
 	// match. Since type reference cycles are only possible within a single
@@ -405,7 +405,7 @@ func (t *Named) Origin() *Named {
 
 // TypeParams returns the type parameters of the named type t, or nil.
 // The result is non-nil for an (originally) generic type even if it is instantiated.
-func (t *Named) TypeParams() *TypeParamList { return t.unpack().tparams }
+func (t *Named) TypeParams() *TypeParamList { return t.Origin().unpack().tparams }
 
 // SetTypeParams sets the type parameters of the named type t.
 // t must not have type arguments.

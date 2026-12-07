@@ -604,14 +604,14 @@
 (Rsh64x64 (Lsh64x64 x (Const64 [32])) (Const64 [32])) => (SignExt32to64 (Trunc64to32 <typ.Int32> x))
 
 // ((x >> c) & d) << e
-(Lsh64x64 (And64 (Rsh(64|64U)x64 <t> x (Const64 <t2> [c])) (Const64 [d])) (Const64 [e])) && c >= e => (And64 (Rsh(64|64U)x64 <t> x (Const64 <t2> [c-e])) (Const64 <t> [d<<e]))
-(Lsh32x64 (And32 (Rsh(32|32U)x64 <t> x (Const64 <t2> [c])) (Const32 [d])) (Const64 [e])) && c >= e => (And32 (Rsh(32|32U)x64 <t> x (Const64 <t2> [c-e])) (Const32 <t> [d<<e]))
-(Lsh16x64 (And16 (Rsh(16|16U)x64 <t> x (Const64 <t2> [c])) (Const16 [d])) (Const64 [e])) && c >= e => (And16 (Rsh(16|16U)x64 <t> x (Const64 <t2> [c-e])) (Const16 <t> [d<<e]))
-(Lsh8x64  (And8  (Rsh(8|8U)x64   <t> x (Const64 <t2> [c])) (Const8  [d])) (Const64 [e])) && c >= e => (And8  (Rsh(8|8U)x64   <t> x (Const64 <t2> [c-e])) (Const8  <t> [d<<e]))
-(Lsh64x64 (And64 (Rsh(64|64U)x64 <t> x (Const64 <t2> [c])) (Const64 [d])) (Const64 [e])) && c < e =>  (And64 (Lsh64x64 <t> x (Const64 <t2> [e-c])) (Const64 <t> [d<<e]))
-(Lsh32x64 (And32 (Rsh(32|32U)x64 <t> x (Const64 <t2> [c])) (Const32 [d])) (Const64 [e])) && c < e =>  (And32 (Lsh32x64 <t> x (Const64 <t2> [e-c])) (Const32 <t> [d<<e]))
-(Lsh16x64 (And16 (Rsh(16|16U)x64 <t> x (Const64 <t2> [c])) (Const16 [d])) (Const64 [e])) && c < e =>  (And16 (Lsh16x64 <t> x (Const64 <t2> [e-c])) (Const16 <t> [d<<e]))
-(Lsh8x64  (And8  (Rsh(8|8U)x64   <t> x (Const64 <t2> [c])) (Const8  [d])) (Const64 [e])) && c < e =>  (And8  (Lsh8x64  <t> x (Const64 <t2> [e-c])) (Const8  <t> [d<<e]))
+(Lsh64x64 (And64 (Rsh(64|64U)x64 <t> x (Const64 <t2> [c])) (Const64 [d])) (Const64 [e])) && uint64(c) < 64 && uint64(e) < 64 && c >= e => (And64 (Rsh(64|64U)x64 <t> x (Const64 <t2> [c-e])) (Const64 <t> [d<<e]))
+(Lsh32x64 (And32 (Rsh(32|32U)x64 <t> x (Const64 <t2> [c])) (Const32 [d])) (Const64 [e])) && uint64(c) < 32 && uint64(e) < 32 && c >= e => (And32 (Rsh(32|32U)x64 <t> x (Const64 <t2> [c-e])) (Const32 <t> [d<<e]))
+(Lsh16x64 (And16 (Rsh(16|16U)x64 <t> x (Const64 <t2> [c])) (Const16 [d])) (Const64 [e])) && uint64(c) < 16 && uint64(e) < 16 && c >= e => (And16 (Rsh(16|16U)x64 <t> x (Const64 <t2> [c-e])) (Const16 <t> [d<<e]))
+(Lsh8x64  (And8  (Rsh(8|8U)x64   <t> x (Const64 <t2> [c])) (Const8  [d])) (Const64 [e])) && uint64(c) < 8  && uint64(e) < 8  && c >= e => (And8  (Rsh(8|8U)x64   <t> x (Const64 <t2> [c-e])) (Const8  <t> [d<<e]))
+(Lsh64x64 (And64 (Rsh(64|64U)x64 <t> x (Const64 <t2> [c])) (Const64 [d])) (Const64 [e])) && uint64(c) < 64 && uint64(e) < 64 && c < e =>  (And64 (Lsh64x64 <t> x (Const64 <t2> [e-c])) (Const64 <t> [d<<e]))
+(Lsh32x64 (And32 (Rsh(32|32U)x64 <t> x (Const64 <t2> [c])) (Const32 [d])) (Const64 [e])) && uint64(c) < 32 && uint64(e) < 32 && c < e =>  (And32 (Lsh32x64 <t> x (Const64 <t2> [e-c])) (Const32 <t> [d<<e]))
+(Lsh16x64 (And16 (Rsh(16|16U)x64 <t> x (Const64 <t2> [c])) (Const16 [d])) (Const64 [e])) && uint64(c) < 16 && uint64(e) < 16 && c < e =>  (And16 (Lsh16x64 <t> x (Const64 <t2> [e-c])) (Const16 <t> [d<<e]))
+(Lsh8x64  (And8  (Rsh(8|8U)x64   <t> x (Const64 <t2> [c])) (Const8  [d])) (Const64 [e])) && uint64(c) < 8  && uint64(e) < 8  && c < e =>  (And8  (Lsh8x64  <t> x (Const64 <t2> [e-c])) (Const8  <t> [d<<e]))
 
 // constant comparisons
 (Eq(64|32|16|8)   (Const(64|32|16|8) [c]) (Const(64|32|16|8) [d])) => (ConstBool [c == d])
@@ -1480,13 +1480,13 @@
 (StaticLECall {callAux} sptr (Addr {scon} (SB)) (Const(32|64) [8]) mem)
   && ssa.IsSameCall(callAux, "runtime.memequal")
   && ssa.SymIsRO(scon)
-  && canLoadUnaligned(config) && config.PtrSize == 8
+  && canLoadUnaligned(config) && config.RegSize == 8
   => (MakeResult (Eq64 (Load <typ.Int64> sptr mem) (Const64 <typ.Int64> [int64(ssa.Read64(scon,0,config.Ctxt.Arch.ByteOrder))])) mem)
 
 (StaticLECall {callAux} (Addr {scon} (SB)) sptr (Const(32|64) [8]) mem)
   && ssa.IsSameCall(callAux, "runtime.memequal")
   && ssa.SymIsRO(scon)
-  && canLoadUnaligned(config) && config.PtrSize == 8
+  && canLoadUnaligned(config) && config.RegSize == 8
   => (MakeResult (Eq64 (Load <typ.Int64> sptr mem) (Const64 <typ.Int64> [int64(ssa.Read64(scon,0,config.Ctxt.Arch.ByteOrder))])) mem)
 
 (StaticLECall {callAux} sptr (Addr {scon} (SB)) (Const(32|64) [3]) mem)
@@ -1520,7 +1520,7 @@
 (StaticLECall {callAux} sptr (Addr {scon} (SB)) (Const(32|64) [5]) mem)
   && ssa.IsSameCall(callAux, "runtime.memequal")
   && ssa.SymIsRO(scon)
-  && canLoadUnaligned(config) && config.PtrSize == 8 =>
+  && canLoadUnaligned(config) && config.RegSize == 8 =>
   (MakeResult
     (Eq64
       (Or64 <typ.Int64>
@@ -1534,7 +1534,7 @@
 (StaticLECall {callAux} (Addr {scon} (SB)) sptr (Const(32|64) [5]) mem)
   && ssa.IsSameCall(callAux, "runtime.memequal")
   && ssa.SymIsRO(scon)
-  && canLoadUnaligned(config) && config.PtrSize == 8 =>
+  && canLoadUnaligned(config) && config.RegSize == 8 =>
   (MakeResult
     (Eq64
       (Or64 <typ.Int64>
@@ -1548,7 +1548,7 @@
 (StaticLECall {callAux} sptr (Addr {scon} (SB)) (Const(32|64) [6]) mem)
   && ssa.IsSameCall(callAux, "runtime.memequal")
   && ssa.SymIsRO(scon)
-  && canLoadUnaligned(config) && config.PtrSize == 8 =>
+  && canLoadUnaligned(config) && config.RegSize == 8 =>
   (MakeResult
     (Eq64
       (Or64 <typ.Int64>
@@ -1562,7 +1562,7 @@
 (StaticLECall {callAux} (Addr {scon} (SB)) sptr (Const(32|64) [6]) mem)
   && ssa.IsSameCall(callAux, "runtime.memequal")
   && ssa.SymIsRO(scon)
-  && canLoadUnaligned(config) && config.PtrSize == 8 =>
+  && canLoadUnaligned(config) && config.RegSize == 8 =>
   (MakeResult
     (Eq64
       (Or64 <typ.Int64>
@@ -1576,7 +1576,7 @@
 (StaticLECall {callAux} sptr (Addr {scon} (SB)) (Const(32|64) [7]) mem)
   && ssa.IsSameCall(callAux, "runtime.memequal")
   && ssa.SymIsRO(scon)
-  && canLoadUnaligned(config) && config.PtrSize == 8 =>
+  && canLoadUnaligned(config) && config.RegSize == 8 =>
   (MakeResult
     (Eq64
       (Or64 <typ.Int64>
@@ -1590,7 +1590,7 @@
 (StaticLECall {callAux} (Addr {scon} (SB)) sptr (Const(32|64) [7]) mem)
   && ssa.IsSameCall(callAux, "runtime.memequal")
   && ssa.SymIsRO(scon)
-  && canLoadUnaligned(config) && config.PtrSize == 8 =>
+  && canLoadUnaligned(config) && config.RegSize == 8 =>
   (MakeResult
     (Eq64
       (Or64 <typ.Int64>
@@ -1634,7 +1634,7 @@
   => (Const32 <typ.Int32> [int32(ssa.Read32(scon,0,config.Ctxt.Arch.ByteOrder))])
 
 (MemEq sptr tptr (Const64 [8]) mem)
-  && canLoadUnaligned(config) && config.PtrSize == 8
+  && canLoadUnaligned(config) && config.RegSize == 8
   => (Eq64 (Load <typ.Int64> sptr mem) (Load <typ.Int64> tptr mem))
 
 (Load <typ.Int64> sptr:(Addr {scon} (SB)) mem)
@@ -1785,6 +1785,14 @@
 
 // De-virtualize late-expanded interface calls into late-expanded static calls.
 (InterLECall [argsize] {auxCall} (Addr {fn} (SB)) ___) => devirtLECall(v, fn.(*obj.LSym))
+
+// Function handles are table indices, so resolve their targets at calls.
+(InterLECall [argsize] {auxCall} (Load (OffPtr [off] (Addr {sym} (SB))) _) ___)
+	&& config.Arch == "wasm32" && funcHandleSym(sym, off) != nil => devirtLECall(v, funcHandleSym(sym, off))
+(InterLECall [argsize] {auxCall} (Load (OffPtr [off] (ITab (IMake (Addr {sym} (SB)) _))) _) ___)
+	&& config.Arch == "wasm32" && funcHandleSym(sym, off) != nil => devirtLECall(v, funcHandleSym(sym, off))
+(InterLECall [argsize] {auxCall} (Load (OffPtr [off] (ITab (IMake (Convert (Addr {sym} (SB)) _) _))) _) ___)
+	&& config.Arch == "wasm32" && funcHandleSym(sym, off) != nil => devirtLECall(v, funcHandleSym(sym, off))
 
 // Move and Zero optimizations.
 // Move source and destination may overlap.
@@ -2291,7 +2299,7 @@
 (RotateLeft8  x (Sub(64|32|16|8) (Const(64|32|16|8) [c]) y)) && c&7  == 0 => (RotateLeft8  x (Neg(64|32|16|8) <y.Type> y))
 
 // Ensure we don't do Const64 rotates in a 32-bit system.
-(RotateLeft(64|32|16|8) x (Const64 [c])) && config.PtrSize == 4 => (RotateLeft(64|32|16|8) x (Const32 <typ.UInt32> [int32(c)]))
+(RotateLeft(64|32|16|8) x (Const64 [c])) && config.RegSize == 4 => (RotateLeft(64|32|16|8) x (Const32 <typ.UInt32> [int32(c)]))
 
 // Rotating by c, then by d, is the same as rotating by c+d.
 // We're trading a rotate for an add, which seems generally a good choice. It is especially good when c and d are constants.

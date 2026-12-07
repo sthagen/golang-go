@@ -22,11 +22,10 @@ import (
 func TestFill(t *testing.T) {
 	goroot := gentools.DefaultGOROOT()
 	specDir := specgen.MustFindSpecDir(goroot)
-	specFuncs, err := specgen.Load(specDir, nil)
+	specIdx, err := specgen.LoadIndex(specDir, nil)
 	if err != nil {
 		t.Fatalf("loading spec: %v", err)
 	}
-	specIdx := specgen.NewIndex(specFuncs)
 
 	dirs := []string{
 		filepath.Join(goroot, "src/simd"),
@@ -59,14 +58,13 @@ func TestFill(t *testing.T) {
 
 			filled, err := specdoc.Fill(src, specIdx, specdoc.Options{
 				Filename: filepath.ToSlash(relPath),
-				// Since we're checking generator output files, we expect there
-				// to already be spec-owned doc comments. Don't report these as
-				// errors.
+				// Since we're checking generator output and already-filled
+				// files, we expect there to already be spec-owned doc comments.
+				// Don't report these as errors.
 				AllowDocRewrite: true,
-				// TODO: Docs aren't yet filled by spec in the generators, so
-				// leave them alone in the check. Once they are filled by the
-				// generators and in hand-written files, drop this flag.
-				NoFillDoc: !isGen,
+				// Check that both hand-written and generated files declare
+				// only APIs that belong in them.
+				RejectUnknown: true,
 			})
 			var rep *specdoc.Report
 			if errors.As(err, &rep) {
@@ -75,7 +73,11 @@ func TestFill(t *testing.T) {
 				t.Errorf("checking %s: %v", relPath, err)
 			} else if !bytes.Equal(src, filled) {
 				diff := gentools.Diff(relPath, src, relPath, filled)
-				t.Errorf("%s diverges from internal/spec:\n%s", relPath, diff)
+				var fix string
+				if !isGen {
+					fix = "\tgo run ./cmd/specfill -w\n"
+				}
+				t.Errorf("%s diverges from internal/spec:\n%s\nTo fix:\n\tcd $GOROOT/src/simd/archsimd/_gen\n%s\tgo run . -w", relPath, diff, fix)
 			}
 		}
 	}

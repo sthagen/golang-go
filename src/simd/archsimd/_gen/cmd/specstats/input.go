@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"simd/archsimd/_gen/gentools"
+	"simd/archsimd/_gen/sgutil"
 )
 
 // buildConfigs are the configurations we report API coverage for. The API is spread
@@ -90,6 +91,9 @@ type fact struct {
 	target string
 }
 
+func (k methodKey) String() string { return k.recv + "." + k.name }
+func (k declKey) String() string   { return k.file + ": " + k.methodKey.String() }
+
 func (d *decl) methodKey() methodKey        { return methodKey{d.recv, d.name} }
 func (f fact) declKey() declKey             { return declKey{f.file, f.methodKey()} }
 func (f fact) archMethodKey() archMethodKey { return archMethodKey{f.target, f.pkg, f.methodKey()} }
@@ -98,12 +102,36 @@ func (f fact) archMethodKey() archMethodKey { return archMethodKey{f.target, f.p
 // runs count as one tool.
 func (f fact) tool() string { t, _, _ := strings.Cut(f.gen, "/"); return t }
 
-// nonSpecOp reports whether name is an operation that will never come from spec:
-// they are Go conventions (String, Len) or architecture bridge operations
-// (ToArch, FromArch). They are excluded from the fact table, and
-// so from every denominator. See SPEC-TRANSITION.md §2.7.
+// nonSpecOp reports whether name is an architecture bridge operation, ToArch
+// or a FromArch, which will never come from spec (SPEC-TRANSITION.md §2.7).
+// It's used to exclude such operations from spec's side as well as the API's.
 func nonSpecOp(name string) bool {
-	return name == "String" || name == "Len" || name == "ToArch" || strings.HasSuffix(name, "FromArch")
+	return name == "ToArch" || strings.HasSuffix(name, "FromArch")
+}
+
+// nonSpecDecl reports whether d is a declaration that will never come from
+// spec, so that it is excluded from the fact table and every denominator.
+func nonSpecDecl(d *decl) bool {
+	switch {
+	case sgutil.NonSpecAPI(d.pkg, d.recv, d.name):
+		// APIs that may be generally available without being in spec: the CPU
+		// feature checks, the ToArch and FromArch conversions, VectorBits and
+		// Emulated.
+		return true
+	case d.recv == "" && (d.name == "VectorBitSize" || d.name == "HasHardwareCarrylessMultiply"):
+		// Deprecated: VectorBitSize is the old name of VectorBits, and
+		// HasHardwareCarrylessMultiply was the one addition to the
+		// intersection of the archsimd APIs in package simd.
+		return true
+	case d.recv == "" && d.name == "ClearAVXUpperBits":
+		// Not a vector operation: a hint to the hardware with no operands.
+		return true
+	case d.recv != "" && d.name == "Merge":
+		// Deprecated: the amd64 Merge methods, replaced by IfElse, which spec
+		// covers.
+		return true
+	}
+	return false
 }
 
 // loadOverlay builds a packages.Config.Overlay map from the scratch overlay
@@ -305,9 +333,9 @@ func readYAML(path string) *yaml.Node {
 // eachEntry calls fn for every key/value pair of every mapping under n, depth
 // first.
 //
-// It does not follow aliases. comments.yaml merges a shared block into fourteen
-// receivers with "<<: *common_methods", and those entries are counted where
-// they are defined; expanding the merge would count them fifteen times over.
+// It does not follow aliases, so an entry merged into several mappings with
+// "<<: *anchor" is counted once, where it is defined, rather than once per
+// merge.
 func eachEntry(n *yaml.Node, fn func(key, val *yaml.Node)) {
 	if n == nil || n.Kind == yaml.AliasNode {
 		return
@@ -408,13 +436,13 @@ func countMidwayComments(genDir string) (n int) {
 }
 
 // commonMethods returns the method names defined in simd_emulated.go,
-// less [nonSpecOp]. That set is spec-common's scope, and the portable
+// less [nonSpecDecl]. That set is spec-common's scope, and the portable
 // core a new architecture implements first.
 func commonMethods(api []*decl) []string {
 	seen := map[string]bool{}
 	var names []string
 	for _, d := range api {
-		if d.file == "simd_emulated.go" && d.recv != "" && !nonSpecOp(d.name) {
+		if d.file == "simd_emulated.go" && d.recv != "" && !nonSpecDecl(d) {
 			if !seen[d.name] {
 				seen[d.name] = true
 				names = append(names, d.name)

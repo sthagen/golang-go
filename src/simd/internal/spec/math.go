@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//simdgen:category Math
+//specgen:category Math
 
 package spec
 
@@ -77,132 +77,23 @@ func SubSaturated[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 	return map2[E, W, E, W](x, y, func(x, y E) E { return subSaturated(x, y) })
 }
 
-// ConcatAddPairs horizontally adds adjacent pairs of elements in x and y and
-// returns the concatenated result.
+// AddOddSubEven adds the odd-indexed elements of x and y and subtracts the
+// even-indexed elements of y from those of x.
 //
-// {{if eq .xL 2}}
+//	z[2*i+1] = x[2*i+1] + y[2*i+1] // Add odd
+//	z[2*i] = x[2*i] - y[2*i]       // Subtract even
 //
-//	z = {x[0]+x[1], y[0]+y[1]}
-//
-// {{else if eq .xL 4}}
-//
-//	z = {x[0]+x[1], x[2]+x[3], y[0]+y[1], y[2]+y[3]}
-//
-// {{else}}
-//
-//	z = {x[0]+x[1], x[2]+x[3], ..., y[0]+y[1], y[2]+y[3], ...}
-//
-// {{end}}
-func ConcatAddPairs[E Nums, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
+//specgen:experiment
+func AddOddSubEven[E Nums, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 	z = makeVec[E, W]()
-	half := z.len() / 2
-	for i := 0; i < half; i++ {
-		z[i] = x[2*i] + x[2*i+1]
-		z[half+i] = y[2*i] + y[2*i+1]
+	for i := range z {
+		if i%2 == 0 {
+			z[i] = x[i] - y[i]
+		} else {
+			z[i] = x[i] + y[i]
+		}
 	}
 	return z
-}
-
-// ConcatSubPairs horizontally subtracts adjacent pairs of elements in x and y
-// and returns the concatenated result.
-//
-// {{if eq .xL 2}}
-//
-//	z = {x[0]-x[1], y[0]-y[1]}
-//
-// {{else if eq .xL 4}}
-//
-//	z = {x[0]-x[1], x[2]-x[3], y[0]-y[1], y[2]-y[3]}
-//
-// {{else}}
-//
-//	z = {x[0]-x[1], x[2]-x[3], ..., y[0]-y[1], y[2]-y[3], ...}
-//
-// {{end}}
-func ConcatSubPairs[E Nums, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	z = makeVec[E, W]()
-	half := z.len() / 2
-	for i := 0; i < half; i++ {
-		z[i] = x[2*i] - x[2*i+1]
-		z[half+i] = y[2*i] - y[2*i+1]
-	}
-	return z
-}
-
-// ConcatAddPairsSaturated horizontally adds adjacent pairs of elements in x and
-// y with saturation and returns the concatenated result.
-//
-// {{if eq .xL 2}}
-//
-//	z = {sat(x[0]+x[1]), sat(y[0]+y[1])}
-//
-// {{else if eq .xL 4}}
-//
-//	z = {sat(x[0]+x[1]), sat(x[2]+x[3]), sat(y[0]+y[1]), sat(y[2]+y[3])}
-//
-// {{else}}
-//
-//	z = {sat(x[0]+x[1]), sat(x[2]+x[3]), ..., sat(y[0]+y[1]), sat(y[2]+y[3]), ...}
-//
-// {{end}}
-func ConcatAddPairsSaturated[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	z = makeVec[E, W]()
-	half := z.len() / 2
-	for i := 0; i < half; i++ {
-		z[i] = addSaturated(x[2*i], x[2*i+1])
-		z[half+i] = addSaturated(y[2*i], y[2*i+1])
-	}
-	return z
-}
-
-// ConcatSubPairsSaturated horizontally subtracts adjacent pairs of elements in
-// x and y with saturation and returns the concatenated result.
-//
-// {{if eq .xL 2}}
-//
-//	z = {x[0]-x[1], y[0]-y[1]}
-//
-// {{else if eq .xL 4}}
-//
-//	z = {sat(x[0]-x[1]), sat(x[2]-x[3]), sat(y[0]-y[1]), sat(y[2]-y[3])}
-//
-// {{else}}
-//
-//	z = {x[0]-x[1], x[2]-x[3], ..., y[0]-y[1], y[2]-y[3], ...}
-//
-// {{end}}
-func ConcatSubPairsSaturated[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	z = makeVec[E, W]()
-	half := z.len() / 2
-	for i := 0; i < half; i++ {
-		z[i] = subSaturated(x[2*i], x[2*i+1])
-		z[half+i] = subSaturated(y[2*i], y[2*i+1])
-	}
-	return z
-}
-
-// ConcatAddPairsGrouped divides x, y, and z into groups of 128 bits and
-// performs [ConcatAddPairs] on each group.
-func ConcatAddPairsGrouped[E Nums, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	return grouped128(ConcatAddPairs, x, y)
-}
-
-// ConcatSubPairsGrouped divides x, y, and z into groups of 128 bits and
-// performs [ConcatSubPairs] on each group.
-func ConcatSubPairsGrouped[E Nums, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	return grouped128(ConcatSubPairs, x, y)
-}
-
-// ConcatAddPairsSaturatedGrouped divides x, y, and z into groups of 128 bits
-// and performs [ConcatAddPairsSaturated] on each group.
-func ConcatAddPairsSaturatedGrouped[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	return grouped128(ConcatAddPairsSaturated, x, y)
-}
-
-// ConcatSubPairsSaturatedGrouped divides x, y, and z into groups of 128 bits
-// and performs [ConcatSubPairsSaturated] on each group.
-func ConcatSubPairsSaturatedGrouped[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	return grouped128(ConcatSubPairsSaturated, x, y)
 }
 
 // Average returns the elementwise average of x and y, rounded toward +∞.
@@ -215,17 +106,9 @@ func Average[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 	})
 }
 
-// Div divides x by y elementwise.
+// DivInts divides x by y elementwise.
 //
 //	z[i] = x[i] / y[i]
-//
-// {{if eq .xB "float"}}
-//
-// Division by zero does not panic, and the result follows IEEE 754. That is,
-// dividing a non-zero value by zero results in +/- infinity, and dividing zero
-// by zero results in NaN.
-//
-// {{else}}
 //
 // The result is rounded toward zero (truncated division), just like Go's /
 // operator.{{if eq .xB "int"}} Also like Go's / operator, dividing Min{{title .xE}}
@@ -233,8 +116,26 @@ func Average[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 // Unlike Go's / operator, division by zero does not panic and instead produces
 // a zero result for that element.
 //
-// {{end}}
-func Div[E Elt, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
+//specgen:name Div
+func DivInts[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
+	return map2[E, W, E, W](x, y, func(x, y E) E {
+		if y == 0 {
+			return 0
+		}
+		return x / y
+	})
+}
+
+// DivFloats divides x by y elementwise.
+//
+//	z[i] = x[i] / y[i]
+//
+// Division by zero does not panic, and the result follows IEEE 754. That is,
+// dividing a non-zero value by zero results in +/- infinity, and dividing zero
+// by zero results in NaN.
+//
+//specgen:name Div
+func DivFloats[E Floats, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 	return map2[E, W, E, W](x, y, func(x, y E) E {
 		return x / y
 	})
@@ -247,21 +148,14 @@ func Div[E Elt, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 //	w[i] = x[i] * y[i]        // Double width
 //	z[j] = w[2*j] + w[2*j+1]
 //
+// While the products can never overflow, the sum wraps on overflow.
+// {{if eq .xB "int"}}
+// This happens in exactly one situation: if all four input elements are Min{{title .xE}}.
+// {{end}}
+//
 //specgen:commutative
 //specgen:require z={xB}{xN*2}x{xL/2}
-func DotProductPairs[E Nums, W Width, zE Nums](x, y Vec[E, W]) (z Vec[zE, W]) {
-	// TODO: How do we handle/specify overflow? x86 only supports this on signed
-	// types, and the only case that can overflow is if all four elements are
-	// MinInt16 (in which case the true result is MaxInt32+1, which wraps around
-	// to MinInt32). Unsigned types can overflow much more readily.
-	//
-	// Maybe we just leave overflow unspecified (or "architecture dependent").
-	// In which case, we probably need a way to communicate that in the spec
-	// (designated panic?).
-	//
-	// We might also need a way to constraint this to same-signed E and zE,
-	// which the constraint language doesn't currently have a way to say, but we
-	// could add as a built-in projection function in the syntax.
+func DotProductPairs[E Ints | Uints, W Width, zE Nums](x, y Vec[E, W]) (z Vec[zE, W]) {
 	z = makeVec[zE, W]()
 	for i := range z {
 		z[i] = zE(x[2*i])*zE(y[2*i]) + zE(x[2*i+1])*zE(y[2*i+1])
@@ -288,38 +182,116 @@ func DotProductPairsSaturated[xE Uints, xW Width, yE Ints, zE Ints](x Vec[xE, xW
 	return z
 }
 
-// Max returns the elementwise maximum of x and y.
+// MaxInts returns the elementwise maximum of x and y.
 //
 //	z[i] = max(x[i], y[i])
-func Max[E Elt, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	// Note that this is NOT marked as commutative because its handling of NaN
-	// on AMD64 is non-commutative.
-
-	// TODO: Platforms do not agree on how to handle NaNs.
-	//
-	// AMD64 AVX (VMAXPS/VMINPS): If either input is NaN or if inputs are +0.0
-	// and −0.0, the instruction selects the second operand (making it
-	// non-commutative).
-	//
-	// ARM64 NEON (VFMAX/VFMIN): Follows IEEE 754-2008 maxNum/minNum (returns
-	// the numerical operand if one is NaN).
-	//
-	// WASM (F32x4Max/F32x4Min): Follows IEEE 754-2019 maximum/minimum.
-	//
-	// simd_emulated.go: Uses Go's built-in max/min (max(x, NaN) = NaN, and
-	// preserves +0.0 vs −0.0).
+//
+//specgen:name Max
+//specgen:commutative
+func MaxInts[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 	return map2[E, W, E, W](x, y, func(x, y E) E {
 		return max(x, y)
 	})
 }
 
-// Min returns the elementwise minimum of x and y.
+// MaxFloats returns the elementwise maximum of x and y.
+//
+//	z[i] = max(x[i], y[i])
+//
+// The handling of NaN and signed zeroes is architecture-dependent. ARM64 and
+// WASM follow the IEEE 754-2019 maximum algorithm, which also agrees with Go's
+// max built-in. AMD64 handles these differently. Notably, AMD64 is
+// non-commutative.
+//
+//	x     y     IEEE  AMD64
+//	----- ----- ----- -----
+//	NaN   y     NaN   y
+//	x     NaN   NaN   NaN
+//	-Inf  y     y     y
+//	x     -Inf  x     x
+//	+Inf  y     +Inf  +Inf
+//	x     +Inf  +Inf  +Inf
+//	+0    -0    +0    -0
+//	-0    +0    +0    +0
+//
+//specgen:name Max
+func MaxFloats[E Floats, W Width](x, y Vec[E, W]) (z Vec[Variation[E], W]) {
+	// Note that this is NOT marked as commutative because its handling of NaN
+	// and signed zeroes on AMD64 is non-commutative.
+	//
+	// AMD64 AVX (VMAXPS/VMINPS): Computes `if x > y { x } else { y }`. If
+	// either input is NaN or if inputs are +0.0 and −0.0, the instruction
+	// selects the second operand y (making it non-commutative).
+	//
+	// ARM64 NEON/SVE (VFMAX/VFMIN, ZFMAX/ZFMIN) and WASM (F32x4Max/F32x4Min):
+	// Follow IEEE 754-2019 maximum/minimum (like Go's built-in max/min,
+	// propagating NaN and ordering −0.0 < +0.0).
+	return map2[E, W, Variation[E], W](x, y, func(x, y E) Variation[E] {
+		amd64 := y
+		if x > y {
+			amd64 = x
+		}
+		ieee := max(x, y)
+		if equalExact(amd64, ieee) {
+			return exact(ieee)
+		}
+		return perPlatform(map[Platform]E{
+			PlatformAMD64: amd64,
+			PlatformARM64: ieee,
+			PlatformWASM:  ieee,
+		})
+	})
+}
+
+// MinInts returns the elementwise minimum of x and y.
 //
 //	z[i] = min(x[i], y[i])
-func Min[E Elt, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
-	// TODO: Same issue as Max.
+//
+//specgen:name Min
+//specgen:commutative
+func MinInts[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 	return map2[E, W, E, W](x, y, func(x, y E) E {
 		return min(x, y)
+	})
+}
+
+// MinFloats returns the elementwise minimum of x and y.
+//
+//	z[i] = min(x[i], y[i])
+//
+// The handling of NaN and signed zeroes is architecture-dependent. ARM64 and
+// WASM follow the IEEE 754-2019 minimum algorithm, which also agrees with Go's
+// min built-in. AMD64 handles these differently. Notably, AMD64 is
+// non-commutative.
+//
+//	x     y     IEEE  AMD64
+//	----- ----- ----- -----
+//	NaN   y     NaN   y
+//	x     NaN   NaN   NaN
+//	-Inf  y     -Inf  -Inf
+//	x     -Inf  -Inf  -Inf
+//	+Inf  y     y     y
+//	x     +Inf  x     x
+//	+0    -0    -0    -0
+//	-0    +0    -0    +0
+//
+//specgen:name Min
+func MinFloats[E Floats, W Width](x, y Vec[E, W]) (z Vec[Variation[E], W]) {
+	// See MaxFloats for platform details.
+	return map2[E, W, Variation[E], W](x, y, func(x, y E) Variation[E] {
+		amd64 := y
+		if x < y {
+			amd64 = x
+		}
+		ieee := min(x, y)
+		if equalExact(amd64, ieee) {
+			return exact(ieee)
+		}
+		return perPlatform(map[Platform]E{
+			PlatformAMD64: amd64,
+			PlatformARM64: ieee,
+			PlatformWASM:  ieee,
+		})
 	})
 }
 
@@ -334,15 +306,173 @@ func Mul[E Elt, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
 	})
 }
 
-// MulAdd returns x * y + z elementwise.
+// MulWiden multiplies corresponding elements in the lower half of x and y,
+// returning a vector of half as many elements, each with twice the input
+// element size.
+//
+//	z[i] = {{.zE}}(x[i]) * {{.zE}}(y[i])
+//
+// The doubled element width is sufficient to hold every product without
+// overflow.
+//
+//specgen:commutative
+//specgen:require z={xB}{xN*2}x{xL/2}
+func MulWiden[E Ints | Uints, W Width, zE Ints | Uints](x, y Vec[E, W]) (z Vec[zE, W]) {
+	z = makeVec[zE, W]()
+	for i := range z {
+		z[i] = zE(x[i]) * zE(y[i])
+	}
+	return z
+}
+
+// TODO: Should this just be a peephole with some fixed permute? E.g.,
+// x.EvenToLo().MulWiden(y.EvenToLo())?
+
+// MulWidenEven multiplies corresponding even-indexed elements of x and y,
+// returning a vector of half as many elements, each with twice the input
+// element size.
+//
+//	z[i] = {{.zE}}(x[2*i]) * {{.zE}}(y[2*i])
+//
+// The doubled element width is sufficient to hold every product without
+// overflow.
+//
+//specgen:commutative
+//specgen:require z={xB}{xN*2}x{xL/2}
+//specgen:experiment
+func MulWidenEven[E Ints | Uints, W Width, zE Ints | Uints](x, y Vec[E, W]) (z Vec[zE, W]) {
+	z = makeVec[zE, W]()
+	for i := range z {
+		z[i] = zE(x[2*i]) * zE(y[2*i])
+	}
+	return z
+}
+
+// MulHigh multiplies corresponding elements of x and y and returns the high
+// half of each double-width product.
+//
+//	z[i] = (x[i] * y[i]) >> {{.xN}}
+//
+// The product is computed exactly, so no bits are lost before the shift.
+//
+//specgen:commutative
+//specgen:experiment
+func MulHigh[E Ints | Uints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
+	return map2[E, W, E, W](x, y, mulHigh[E])
+}
+
+// MulAddInts returns x * y + z elementwise.
 //
 //	w[i] = x[i] * y[i] + z[i]
-func MulAdd[E Elt, W Width](x, y, z Vec[E, W]) (w Vec[E, W]) {
+//
+//specgen:name MulAdd
+func MulAddInts[E Ints | Uints, W Width](x, y, z Vec[E, W]) (w Vec[E, W]) {
 	w = makeVec[E, W]()
 	for i := range x {
 		w[i] = x[i]*y[i] + z[i]
 	}
 	return w
+}
+
+// MulAddFloats returns x * y + z elementwise.
+//
+//	w[i] = x[i] * y[i] + z[i]
+//
+// This performs a fused multiply-add, computing x[i]*y[i] + z[i] with a single
+// rounding rather than two and no intermediate overflow, except on wasm, where
+// it rounds x[i]*y[i] before adding z[i].
+//
+//specgen:name MulAdd
+func MulAddFloats[E Floats, W Width](x, y, z Vec[E, W]) (w Vec[Variation[E], W]) {
+	// Every platform that can reasonably implement SIMD has fused vector
+	// multiply-add instructions, except WASM: SIMD128 has none, so WASM
+	// implements MulAdd as a multiply followed by an add. (Relaxed SIMD's
+	// relaxed_madd may or may not fuse, depending on the host, and not all
+	// runtimes support it.)
+	//
+	// Go has the option of compiling x*y + z using FMA, but only does so if FMA
+	// support is guaranteed by the hardware version (e.g., GOAMD64>=3). To
+	// guarantee the right result, we have to do it ourself.
+	w = makeVec[Variation[E], W]()
+	for i := range x {
+		fused := fma(x[i], y[i], z[i])
+		// The explicit conversion prevents the Go compiler from fusing the
+		// multiply and add.
+		unfused := E(x[i]*y[i]) + z[i]
+		if equalExact(fused, unfused) {
+			w[i] = exact(fused)
+			continue
+		}
+		w[i] = perPlatformDefault(fused, map[Platform]E{
+			PlatformWASM: unfused,
+		})
+	}
+	return w
+}
+
+// MulAddEvenSubOdd returns x * y + z for the even-indexed elements and
+// x * y - z for the odd-indexed elements.
+//
+//	w[2*i] = x[2*i] * y[2*i] + z[2*i]         // Add even
+//	w[2*i+1] = x[2*i+1] * y[2*i+1] - z[2*i+1] // Subtract odd
+//
+// This performs a fused multiply-add, computing each result with a single
+// rounding rather than two and no intermediate overflow.
+//
+//specgen:experiment
+func MulAddEvenSubOdd[E Floats, W Width](x, y, z Vec[E, W]) (w Vec[E, W]) {
+	w = makeVec[E, W]()
+	for i := range w {
+		if i%2 == 0 {
+			w[i] = fma(x[i], y[i], z[i])
+		} else {
+			w[i] = fma(x[i], y[i], -z[i])
+		}
+	}
+	return w
+}
+
+// MulAddOddSubEven returns x * y + z for the odd-indexed elements and
+// x * y - z for the even-indexed elements.
+//
+//	w[2*i+1] = x[2*i+1] * y[2*i+1] + z[2*i+1] // Add odd
+//	w[2*i] = x[2*i] * y[2*i] - z[2*i]         // Subtract even
+//
+// This performs a fused multiply-add, computing each result with a single
+// rounding rather than two and no intermediate overflow.
+//
+//specgen:experiment
+func MulAddOddSubEven[E Floats, W Width](x, y, z Vec[E, W]) (w Vec[E, W]) {
+	w = makeVec[E, W]()
+	for i := range w {
+		if i%2 == 0 {
+			w[i] = fma(x[i], y[i], -z[i])
+		} else {
+			w[i] = fma(x[i], y[i], z[i])
+		}
+	}
+	return w
+}
+
+// MulSign returns x multiplied by the sign of y (-1, 0 or 1), elementwise.
+//
+//	z[i] = x[i] * sign(y[i])
+//
+// That is, z[i] is -x[i] where y[i] is negative, 0 where y[i] is 0, and x[i]
+// where y[i] is positive. The negation wraps, so the most negative value stays
+// as it is.
+//
+//specgen:experiment
+func MulSign[E Ints, W Width](x, y Vec[E, W]) (z Vec[E, W]) {
+	return map2[E, W, E, W](x, y, func(x, y E) E {
+		switch {
+		case y < 0:
+			return -x
+		case y == 0:
+			return 0
+		}
+		return x
+	})
 }
 
 // Neg returns the elementwise negation of x.
@@ -354,25 +484,52 @@ func Neg[E Ints | Floats, W Width](x Vec[E, W]) (z Vec[E, W]) {
 	})
 }
 
-// ReduceSum returns the scalar sum of the elements of x.
-//
-//	z = x[0] + x[1] + ...
-func ReduceSum[E Elt, W Width](x Vec[E, W]) (z E) {
-	// TODO: Determine and document the precision of the result.
-	for _, xi := range x {
-		z += xi
-	}
-	return z
-}
-
 // Sqrt returns the elementwise square root of x.
 //
 //	z[i] = sqrt(x[i])
+//
+// The result is correctly rounded. Sqrt(+Inf) = +Inf, Sqrt(±0) = ±0, and
+// Sqrt(x) is NaN if x < 0 or x is NaN. The sign and payload of a NaN result
+// are unspecified.
 func Sqrt[E Floats, W Width](x Vec[E, W]) (z Vec[E, W]) {
-	// TODO: Determine and document the precision of the result.
-	//
-	// TODO: Document behavior for special float values.
+	// For float32, computing the square root in float64 and rounding to
+	// float32 is still correctly rounded: double rounding is harmless for
+	// square root when the wider format has at least 2p+2 bits of precision,
+	// and 53 >= 2*24+2.
 	return map1[E, W, E, W](x, func(x E) E {
 		return E(math.Sqrt(float64(x)))
 	})
+}
+
+// SumOf8AbsDiff computes the absolute difference of corresponding elements of
+// x and y, and sums each group of 8 adjacent differences, returning a vector
+// of one eighth as many elements, each with eight times the input element
+// size.
+//
+//	w[i] = abs(x[i] - y[i])
+//	z[j] = w[8*j] + w[8*j+1] + ... + w[8*j+7]
+//
+// Neither the differences nor the sums can overflow.
+//
+//specgen:commutative
+//specgen:require z=Uint64x{xL/8}
+func SumOf8AbsDiff[E int8 | uint8, W Width, zE Uints](x, y Vec[E, W]) (z Vec[zE, W]) {
+	// Only AMD64 implements this (VPSADBW), and only for uint8. It generalizes
+	// naturally to int8: the absolute difference of two int8s always fits in a
+	// uint8, so the result is unsigned either way.
+	//
+	// The "8" in the name is the group size, which is what limits this to
+	// 8-bit elements: a group of 8 wider elements wouldn't fit in any element
+	// type.
+	z = makeVec[zE, W]()
+	for j := range z {
+		for i := 8 * j; i < 8*j+8; i++ {
+			lo, hi := min(x[i], y[i]), max(x[i], y[i])
+			// hi >= lo, so this is exact even if E is signed: the
+			// conversions sign-extend, and the subtraction wraps back
+			// into range.
+			z[j] += zE(hi) - zE(lo)
+		}
+	}
+	return z
 }

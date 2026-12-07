@@ -271,6 +271,9 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpFMA:
 		v.Op = ssaop.OpRISCV64FMADDD
 		return true
+	case ssaop.OpFMA32:
+		v.Op = ssaop.OpRISCV64FMADDS
+		return true
 	case ssaop.OpGetCallerPC:
 		v.Op = ssaop.OpRISCV64LoweredGetCallerPC
 		return true
@@ -597,8 +600,6 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpRISCV64MOVBstorezero(v)
 	case ssaop.OpRISCV64MOVDload:
 		return rewriteValue_OpRISCV64MOVDload(v)
-	case ssaop.OpRISCV64MOVDnop:
-		return rewriteValue_OpRISCV64MOVDnop(v)
 	case ssaop.OpRISCV64MOVDreg:
 		return rewriteValue_OpRISCV64MOVDreg(v)
 	case ssaop.OpRISCV64MOVDstore:
@@ -5594,33 +5595,17 @@ func rewriteValue_OpRISCV64MOVDload(v *ssa.Value) bool {
 	}
 	return false
 }
-func rewriteValue_OpRISCV64MOVDnop(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (MOVDnop (MOVDconst [c]))
-	// result: (MOVDconst [c])
-	for {
-		if v_0.Op != ssaop.OpRISCV64MOVDconst {
-			break
-		}
-		c := ssa.AuxIntToInt64(v_0.AuxInt)
-		v.Reset(ssaop.OpRISCV64MOVDconst)
-		v.AuxInt = ssa.Int64ToAuxInt(c)
-		return true
-	}
-	return false
-}
 func rewriteValue_OpRISCV64MOVDreg(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (MOVDreg x)
 	// cond: x.Uses == 1
-	// result: (MOVDnop x)
+	// result: x
 	for {
 		x := v_0
 		if !(x.Uses == 1) {
 			break
 		}
-		v.Reset(ssaop.OpRISCV64MOVDnop)
-		v.AddArg(x)
+		v.CopyOf(x)
 		return true
 	}
 	return false
@@ -6480,10 +6465,15 @@ func rewriteValue_OpRISCV64MOVWUreg(v *ssa.Value) bool {
 		return true
 	}
 	// match: (MOVWUreg x:(SRLIW [c] y))
+	// cond: c > 0
 	// result: x
 	for {
 		x := v_0
 		if x.Op != ssaop.OpRISCV64SRLIW {
+			break
+		}
+		c := ssa.AuxIntToInt64(x.AuxInt)
+		if !(c > 0) {
 			break
 		}
 		v.CopyOf(x)
@@ -7554,36 +7544,6 @@ func rewriteValue_OpRISCV64OR(v *ssa.Value) bool {
 		}
 		break
 	}
-	// match: (OR (CZEROEQZ <t> x cond) (CZERONEZ <t> (SUBW x y) cond))
-	// result: (SUBW x (CZERONEZ <t> y cond))
-	for {
-		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
-			if v_0.Op != ssaop.OpRISCV64CZEROEQZ {
-				continue
-			}
-			t := v_0.Type
-			cond := v_0.Args[1]
-			x := v_0.Args[0]
-			if v_1.Op != ssaop.OpRISCV64CZERONEZ || v_1.Type != t {
-				continue
-			}
-			_ = v_1.Args[1]
-			v_1_0 := v_1.Args[0]
-			if v_1_0.Op != ssaop.OpRISCV64SUBW {
-				continue
-			}
-			y := v_1_0.Args[1]
-			if x != v_1_0.Args[0] || cond != v_1.Args[1] {
-				continue
-			}
-			v.Reset(ssaop.OpRISCV64SUBW)
-			v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64CZERONEZ, t)
-			v0.AddArg2(y, cond)
-			v.AddArg2(x, v0)
-			return true
-		}
-		break
-	}
 	// match: (OR (CZEROEQZ <t> (ADD x y) cond) (CZERONEZ <t> x cond))
 	// result: (ADD x (CZEROEQZ <t> y cond))
 	for {
@@ -7716,36 +7676,6 @@ func rewriteValue_OpRISCV64OR(v *ssa.Value) bool {
 				v.AddArg2(x, v0)
 				return true
 			}
-		}
-		break
-	}
-	// match: (OR (CZEROEQZ <t> (SUBW x y) cond) (CZERONEZ <t> x cond))
-	// result: (SUBW x (CZEROEQZ <t> y cond))
-	for {
-		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
-			if v_0.Op != ssaop.OpRISCV64CZEROEQZ {
-				continue
-			}
-			t := v_0.Type
-			cond := v_0.Args[1]
-			v_0_0 := v_0.Args[0]
-			if v_0_0.Op != ssaop.OpRISCV64SUBW {
-				continue
-			}
-			y := v_0_0.Args[1]
-			x := v_0_0.Args[0]
-			if v_1.Op != ssaop.OpRISCV64CZERONEZ || v_1.Type != t {
-				continue
-			}
-			_ = v_1.Args[1]
-			if x != v_1.Args[0] || cond != v_1.Args[1] {
-				continue
-			}
-			v.Reset(ssaop.OpRISCV64SUBW)
-			v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64CZEROEQZ, t)
-			v0.AddArg2(y, cond)
-			v.AddArg2(x, v0)
-			return true
 		}
 		break
 	}
@@ -8258,6 +8188,80 @@ func rewriteValue_OpRISCV64SEQZ(v *ssa.Value) bool {
 		v.AddArg(x)
 		return true
 	}
+	// match: (SEQZ a:(AND (SLL (MOVDconst [1]) x) y))
+	// cond: a.Uses == 1
+	// result: (SEQZ (ANDI <typ.UInt64> [1] (SRL <typ.UInt64> y x)))
+	for {
+		a := v_0
+		if a.Op != ssaop.OpRISCV64AND {
+			break
+		}
+		_ = a.Args[1]
+		a_0 := a.Args[0]
+		a_1 := a.Args[1]
+		for _i0 := 0; _i0 <= 1; _i0, a_0, a_1 = _i0+1, a_1, a_0 {
+			if a_0.Op != ssaop.OpRISCV64SLL {
+				continue
+			}
+			x := a_0.Args[1]
+			a_0_0 := a_0.Args[0]
+			if a_0_0.Op != ssaop.OpRISCV64MOVDconst || ssa.AuxIntToInt64(a_0_0.AuxInt) != 1 {
+				continue
+			}
+			y := a_1
+			if !(a.Uses == 1) {
+				continue
+			}
+			v.Reset(ssaop.OpRISCV64SEQZ)
+			v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64ANDI, typ.UInt64)
+			v0.AuxInt = ssa.Int64ToAuxInt(1)
+			v1 := b.NewValue0(v.Pos, ssaop.OpRISCV64SRL, typ.UInt64)
+			v1.AddArg2(y, x)
+			v0.AddArg(v1)
+			v.AddArg(v0)
+			return true
+		}
+		break
+	}
+	// match: (SEQZ a:(MOVWUreg (AND (SLLW (MOVDconst [1]) x) y)))
+	// cond: a.Uses == 1
+	// result: (SEQZ (ANDI <typ.UInt64> [1] (SRLW <typ.UInt64> y x)))
+	for {
+		a := v_0
+		if a.Op != ssaop.OpRISCV64MOVWUreg {
+			break
+		}
+		a_0 := a.Args[0]
+		if a_0.Op != ssaop.OpRISCV64AND {
+			break
+		}
+		_ = a_0.Args[1]
+		a_0_0 := a_0.Args[0]
+		a_0_1 := a_0.Args[1]
+		for _i0 := 0; _i0 <= 1; _i0, a_0_0, a_0_1 = _i0+1, a_0_1, a_0_0 {
+			if a_0_0.Op != ssaop.OpRISCV64SLLW {
+				continue
+			}
+			x := a_0_0.Args[1]
+			a_0_0_0 := a_0_0.Args[0]
+			if a_0_0_0.Op != ssaop.OpRISCV64MOVDconst || ssa.AuxIntToInt64(a_0_0_0.AuxInt) != 1 {
+				continue
+			}
+			y := a_0_1
+			if !(a.Uses == 1) {
+				continue
+			}
+			v.Reset(ssaop.OpRISCV64SEQZ)
+			v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64ANDI, typ.UInt64)
+			v0.AuxInt = ssa.Int64ToAuxInt(1)
+			v1 := b.NewValue0(v.Pos, ssaop.OpRISCV64SRLW, typ.UInt64)
+			v1.AddArg2(y, x)
+			v0.AddArg(v1)
+			v.AddArg(v0)
+			return true
+		}
+		break
+	}
 	// match: (SEQZ a:(ANDI [x] y))
 	// cond: ssa.IsPowerOfTwo(uint64(x)) && !ssa.Is12Bit(x) && a.Uses == 1
 	// result: (SEQZ (ANDI <typ.UInt64> [1] (SRLI <typ.UInt64> [ssa.Log64u(uint64(x))] y)))
@@ -8688,6 +8692,90 @@ func rewriteValue_OpRISCV64SNEZ(v *ssa.Value) bool {
 		v.AddArg(x)
 		return true
 	}
+	// match: (SNEZ x:(ANDI [1] _))
+	// result: x
+	for {
+		x := v_0
+		if x.Op != ssaop.OpRISCV64ANDI || ssa.AuxIntToInt64(x.AuxInt) != 1 {
+			break
+		}
+		v.CopyOf(x)
+		return true
+	}
+	// match: (SNEZ a:(AND (SLL (MOVDconst [1]) x) y))
+	// cond: a.Uses == 1
+	// result: (SNEZ (ANDI <typ.UInt64> [1] (SRL <typ.UInt64> y x)))
+	for {
+		a := v_0
+		if a.Op != ssaop.OpRISCV64AND {
+			break
+		}
+		_ = a.Args[1]
+		a_0 := a.Args[0]
+		a_1 := a.Args[1]
+		for _i0 := 0; _i0 <= 1; _i0, a_0, a_1 = _i0+1, a_1, a_0 {
+			if a_0.Op != ssaop.OpRISCV64SLL {
+				continue
+			}
+			x := a_0.Args[1]
+			a_0_0 := a_0.Args[0]
+			if a_0_0.Op != ssaop.OpRISCV64MOVDconst || ssa.AuxIntToInt64(a_0_0.AuxInt) != 1 {
+				continue
+			}
+			y := a_1
+			if !(a.Uses == 1) {
+				continue
+			}
+			v.Reset(ssaop.OpRISCV64SNEZ)
+			v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64ANDI, typ.UInt64)
+			v0.AuxInt = ssa.Int64ToAuxInt(1)
+			v1 := b.NewValue0(v.Pos, ssaop.OpRISCV64SRL, typ.UInt64)
+			v1.AddArg2(y, x)
+			v0.AddArg(v1)
+			v.AddArg(v0)
+			return true
+		}
+		break
+	}
+	// match: (SNEZ a:(MOVWUreg (AND (SLLW (MOVDconst [1]) x) y)))
+	// cond: a.Uses == 1
+	// result: (SNEZ (ANDI <typ.UInt64> [1] (SRLW <typ.UInt64> y x)))
+	for {
+		a := v_0
+		if a.Op != ssaop.OpRISCV64MOVWUreg {
+			break
+		}
+		a_0 := a.Args[0]
+		if a_0.Op != ssaop.OpRISCV64AND {
+			break
+		}
+		_ = a_0.Args[1]
+		a_0_0 := a_0.Args[0]
+		a_0_1 := a_0.Args[1]
+		for _i0 := 0; _i0 <= 1; _i0, a_0_0, a_0_1 = _i0+1, a_0_1, a_0_0 {
+			if a_0_0.Op != ssaop.OpRISCV64SLLW {
+				continue
+			}
+			x := a_0_0.Args[1]
+			a_0_0_0 := a_0_0.Args[0]
+			if a_0_0_0.Op != ssaop.OpRISCV64MOVDconst || ssa.AuxIntToInt64(a_0_0_0.AuxInt) != 1 {
+				continue
+			}
+			y := a_0_1
+			if !(a.Uses == 1) {
+				continue
+			}
+			v.Reset(ssaop.OpRISCV64SNEZ)
+			v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64ANDI, typ.UInt64)
+			v0.AuxInt = ssa.Int64ToAuxInt(1)
+			v1 := b.NewValue0(v.Pos, ssaop.OpRISCV64SRLW, typ.UInt64)
+			v1.AddArg2(y, x)
+			v0.AddArg(v1)
+			v.AddArg(v0)
+			return true
+		}
+		break
+	}
 	// match: (SNEZ a:(ANDI [x] y))
 	// cond: ssa.IsPowerOfTwo(uint64(x)) && !ssa.Is12Bit(x) && a.Uses == 1
 	// result: (SNEZ (ANDI <typ.UInt64> [1] (SRLI <typ.UInt64> [ssa.Log64u(uint64(x))] y)))
@@ -8853,6 +8941,7 @@ func rewriteValue_OpRISCV64SRA(v *ssa.Value) bool {
 func rewriteValue_OpRISCV64SRAI(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	b := v.Block
+	typ := &b.Func.Config.Types
 	// match: (SRAI [x] (MOVWreg y))
 	// cond: x >= 0 && x <= 31
 	// result: (SRAIW [x] y)
@@ -8872,9 +8961,8 @@ func rewriteValue_OpRISCV64SRAI(v *ssa.Value) bool {
 	}
 	// match: (SRAI <t> [x] (MOVBreg y))
 	// cond: x >= 8
-	// result: (SRAI [63] (SLLI <t> [56] y))
+	// result: (SRAI [63] (SLLI <typ.Int64> [56] y))
 	for {
-		t := v.Type
 		x := ssa.AuxIntToInt64(v.AuxInt)
 		if v_0.Op != ssaop.OpRISCV64MOVBreg {
 			break
@@ -8885,7 +8973,7 @@ func rewriteValue_OpRISCV64SRAI(v *ssa.Value) bool {
 		}
 		v.Reset(ssaop.OpRISCV64SRAI)
 		v.AuxInt = ssa.Int64ToAuxInt(63)
-		v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64SLLI, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64SLLI, typ.Int64)
 		v0.AuxInt = ssa.Int64ToAuxInt(56)
 		v0.AddArg(y)
 		v.AddArg(v0)
@@ -8893,9 +8981,8 @@ func rewriteValue_OpRISCV64SRAI(v *ssa.Value) bool {
 	}
 	// match: (SRAI <t> [x] (MOVHreg y))
 	// cond: x >= 16
-	// result: (SRAI [63] (SLLI <t> [48] y))
+	// result: (SRAI [63] (SLLI <typ.Int64> [48] y))
 	for {
-		t := v.Type
 		x := ssa.AuxIntToInt64(v.AuxInt)
 		if v_0.Op != ssaop.OpRISCV64MOVHreg {
 			break
@@ -8906,7 +8993,7 @@ func rewriteValue_OpRISCV64SRAI(v *ssa.Value) bool {
 		}
 		v.Reset(ssaop.OpRISCV64SRAI)
 		v.AuxInt = ssa.Int64ToAuxInt(63)
-		v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64SLLI, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpRISCV64SLLI, typ.Int64)
 		v0.AuxInt = ssa.Int64ToAuxInt(48)
 		v0.AddArg(y)
 		v.AddArg(v0)
@@ -9006,7 +9093,7 @@ func rewriteValue_OpRISCV64SRL(v *ssa.Value) bool {
 func rewriteValue_OpRISCV64SRLI(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (SRLI [x] (MOVWUreg y))
-	// cond: x >= 0 && x <= 31
+	// cond: x > 0 && x <= 31
 	// result: (SRLIW [x] y)
 	for {
 		x := ssa.AuxIntToInt64(v.AuxInt)
@@ -9014,7 +9101,7 @@ func rewriteValue_OpRISCV64SRLI(v *ssa.Value) bool {
 			break
 		}
 		y := v_0.Args[0]
-		if !(x >= 0 && x <= 31) {
+		if !(x > 0 && x <= 31) {
 			break
 		}
 		v.Reset(ssaop.OpRISCV64SRLIW)
@@ -11418,6 +11505,72 @@ func RewriteBlock(b *ssa.Block) bool {
 			b.ResetWithControl2(block.BlockRISCV64BGEU, y, v0)
 			return true
 		}
+		// match: (BEQZ a:(AND (SLL (MOVDconst [1]) x) y))
+		// cond: a.Uses == 1
+		// result: (BEQZ (ANDI <typ.UInt64> [1] (SRL <typ.UInt64> y x)))
+		for b.Controls[0].Op == ssaop.OpRISCV64AND {
+			a := b.Controls[0]
+			_ = a.Args[1]
+			a_0 := a.Args[0]
+			a_1 := a.Args[1]
+			for _i0 := 0; _i0 <= 1; _i0, a_0, a_1 = _i0+1, a_1, a_0 {
+				if a_0.Op != ssaop.OpRISCV64SLL {
+					continue
+				}
+				x := a_0.Args[1]
+				a_0_0 := a_0.Args[0]
+				if a_0_0.Op != ssaop.OpRISCV64MOVDconst || ssa.AuxIntToInt64(a_0_0.AuxInt) != 1 {
+					continue
+				}
+				y := a_1
+				if !(a.Uses == 1) {
+					continue
+				}
+				v0 := b.NewValue0(a.Pos, ssaop.OpRISCV64ANDI, typ.UInt64)
+				v0.AuxInt = ssa.Int64ToAuxInt(1)
+				v1 := b.NewValue0(a.Pos, ssaop.OpRISCV64SRL, typ.UInt64)
+				v1.AddArg2(y, x)
+				v0.AddArg(v1)
+				b.ResetWithControl(block.BlockRISCV64BEQZ, v0)
+				return true
+			}
+			break
+		}
+		// match: (BEQZ a:(MOVWUreg (AND (SLLW (MOVDconst [1]) x) y)))
+		// cond: a.Uses == 1
+		// result: (BEQZ (ANDI <typ.UInt64> [1] (SRLW <typ.UInt64> y x)))
+		for b.Controls[0].Op == ssaop.OpRISCV64MOVWUreg {
+			a := b.Controls[0]
+			a_0 := a.Args[0]
+			if a_0.Op != ssaop.OpRISCV64AND {
+				break
+			}
+			_ = a_0.Args[1]
+			a_0_0 := a_0.Args[0]
+			a_0_1 := a_0.Args[1]
+			for _i0 := 0; _i0 <= 1; _i0, a_0_0, a_0_1 = _i0+1, a_0_1, a_0_0 {
+				if a_0_0.Op != ssaop.OpRISCV64SLLW {
+					continue
+				}
+				x := a_0_0.Args[1]
+				a_0_0_0 := a_0_0.Args[0]
+				if a_0_0_0.Op != ssaop.OpRISCV64MOVDconst || ssa.AuxIntToInt64(a_0_0_0.AuxInt) != 1 {
+					continue
+				}
+				y := a_0_1
+				if !(a.Uses == 1) {
+					continue
+				}
+				v0 := b.NewValue0(a.Pos, ssaop.OpRISCV64ANDI, typ.UInt64)
+				v0.AuxInt = ssa.Int64ToAuxInt(1)
+				v1 := b.NewValue0(a.Pos, ssaop.OpRISCV64SRLW, typ.UInt64)
+				v1.AddArg2(y, x)
+				v0.AddArg(v1)
+				b.ResetWithControl(block.BlockRISCV64BEQZ, v0)
+				return true
+			}
+			break
+		}
 		// match: (BEQZ a:(ANDI [x] y) yes no)
 		// cond: ssa.IsPowerOfTwo(uint64(x)) && !ssa.Is12Bit(x) && a.Uses == 1
 		// result: (BEQZ (ANDI <typ.UInt64> [1] (SRLI <typ.UInt64> [ssa.Log64u(uint64(x))] y)) yes no)
@@ -11730,6 +11883,72 @@ func RewriteBlock(b *ssa.Block) bool {
 			v0.AuxInt = ssa.Int64ToAuxInt(x)
 			b.ResetWithControl2(block.BlockRISCV64BLTU, y, v0)
 			return true
+		}
+		// match: (BNEZ a:(AND (SLL (MOVDconst [1]) x) y))
+		// cond: a.Uses == 1
+		// result: (BNEZ (ANDI <typ.UInt64> [1] (SRL <typ.UInt64> y x)))
+		for b.Controls[0].Op == ssaop.OpRISCV64AND {
+			a := b.Controls[0]
+			_ = a.Args[1]
+			a_0 := a.Args[0]
+			a_1 := a.Args[1]
+			for _i0 := 0; _i0 <= 1; _i0, a_0, a_1 = _i0+1, a_1, a_0 {
+				if a_0.Op != ssaop.OpRISCV64SLL {
+					continue
+				}
+				x := a_0.Args[1]
+				a_0_0 := a_0.Args[0]
+				if a_0_0.Op != ssaop.OpRISCV64MOVDconst || ssa.AuxIntToInt64(a_0_0.AuxInt) != 1 {
+					continue
+				}
+				y := a_1
+				if !(a.Uses == 1) {
+					continue
+				}
+				v0 := b.NewValue0(a.Pos, ssaop.OpRISCV64ANDI, typ.UInt64)
+				v0.AuxInt = ssa.Int64ToAuxInt(1)
+				v1 := b.NewValue0(a.Pos, ssaop.OpRISCV64SRL, typ.UInt64)
+				v1.AddArg2(y, x)
+				v0.AddArg(v1)
+				b.ResetWithControl(block.BlockRISCV64BNEZ, v0)
+				return true
+			}
+			break
+		}
+		// match: (BNEZ a:(MOVWUreg (AND (SLLW (MOVDconst [1]) x) y)))
+		// cond: a.Uses == 1
+		// result: (BNEZ (ANDI <typ.UInt64> [1] (SRLW <typ.UInt64> y x)))
+		for b.Controls[0].Op == ssaop.OpRISCV64MOVWUreg {
+			a := b.Controls[0]
+			a_0 := a.Args[0]
+			if a_0.Op != ssaop.OpRISCV64AND {
+				break
+			}
+			_ = a_0.Args[1]
+			a_0_0 := a_0.Args[0]
+			a_0_1 := a_0.Args[1]
+			for _i0 := 0; _i0 <= 1; _i0, a_0_0, a_0_1 = _i0+1, a_0_1, a_0_0 {
+				if a_0_0.Op != ssaop.OpRISCV64SLLW {
+					continue
+				}
+				x := a_0_0.Args[1]
+				a_0_0_0 := a_0_0.Args[0]
+				if a_0_0_0.Op != ssaop.OpRISCV64MOVDconst || ssa.AuxIntToInt64(a_0_0_0.AuxInt) != 1 {
+					continue
+				}
+				y := a_0_1
+				if !(a.Uses == 1) {
+					continue
+				}
+				v0 := b.NewValue0(a.Pos, ssaop.OpRISCV64ANDI, typ.UInt64)
+				v0.AuxInt = ssa.Int64ToAuxInt(1)
+				v1 := b.NewValue0(a.Pos, ssaop.OpRISCV64SRLW, typ.UInt64)
+				v1.AddArg2(y, x)
+				v0.AddArg(v1)
+				b.ResetWithControl(block.BlockRISCV64BNEZ, v0)
+				return true
+			}
+			break
 		}
 		// match: (BNEZ a:(ANDI [x] y) yes no)
 		// cond: ssa.IsPowerOfTwo(uint64(x)) && !ssa.Is12Bit(x) && a.Uses == 1
